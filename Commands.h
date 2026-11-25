@@ -116,7 +116,10 @@ public:
 };
 
 class PipeCommand : public Command {
-    // TODO: Add your data members
+private:
+    Command* firstCmd;
+    Command* secondCmd;
+    bool isStdErr = false;
 public:
     PipeCommand(const char *cmd_line);
 
@@ -158,43 +161,33 @@ public:
 };
 
 class ChangePromptCommand : public BuiltInCommand{
+public:
     ChangePromptCommand(const char* cmd_line);
-
-    virtual ~ChangePromptCommand(){
-
-    }
+    virtual ~ChangePromptCommand(){}
     void execute() override;
 };
 
 class ChangeDirCommand : public BuiltInCommand {
-    
+private:
     char** previousPWD;
     // TODO: Add your data members public:
+public:
     ChangeDirCommand(const char *cmd_line, char **plastPwd);
-
-    virtual ~ChangeDirCommand() {
-    }
-
+    virtual ~ChangeDirCommand() {}
     void execute() override;
 };
 
 class GetCurrDirCommand : public BuiltInCommand {
 public:
     GetCurrDirCommand(const char *cmd_line);
-
-    virtual ~GetCurrDirCommand() {
-    }
-
+    virtual ~GetCurrDirCommand() {}
     void execute() override;
 };
 
 class ShowPidCommand : public BuiltInCommand {
 public:
     ShowPidCommand(const char *cmd_line);
-
-    virtual ~ShowPidCommand() {
-    }
-
+    virtual ~ShowPidCommand() {}
     void execute() override;
 };
 
@@ -243,24 +236,20 @@ public:
 
 class QuitCommand : public BuiltInCommand {
     // TODO: Add your data members public:
+private:
     JobsList* jobs;
-
+public:
     QuitCommand(const char *cmd_line, JobsList *jobs);
-
-    virtual ~QuitCommand() {
-    }
-
+    virtual ~QuitCommand() {}
     void execute() override;
 };
 
 class JobsCommand : public BuiltInCommand {
-    // TODO: Add your data members
+private:
+    JobsList* jobs;
 public:
     JobsCommand(const char *cmd_line, JobsList *jobs);
-
-    virtual ~JobsCommand() {
-    }
-
+    virtual ~JobsCommand() {}
     void execute() override;
 };
 
@@ -268,10 +257,7 @@ class KillCommand : public BuiltInCommand {
     // TODO: Add your data members
 public:
     KillCommand(const char *cmd_line, JobsList *jobs);
-
-    virtual ~KillCommand() {
-    }
-
+    virtual ~KillCommand() {}
     void execute() override;
 };
 
@@ -279,21 +265,17 @@ class ForegroundCommand : public BuiltInCommand {
     // TODO: Add your data members
 public:
     ForegroundCommand(const char *cmd_line);
-
-    virtual ~ForegroundCommand() {
-    }
-
+    virtual ~ForegroundCommand() {}
     void execute() override;
 };
 
 class AliasCommand : public BuiltInCommand {
-public:
+private:
     std::string aliasName;
     std::string aliasCmd;
+public:
     AliasCommand(const char *cmd_line);
-
     virtual ~AliasCommand(){}
-
     void execute() override;
     void printExistingAliases();
     bool nameReservedOrExists();
@@ -304,29 +286,21 @@ public:
 class UnAliasCommand : public BuiltInCommand {
 public:
     UnAliasCommand(const char *cmd_line);
-
     virtual ~UnAliasCommand(){}
-
     void execute() override;
 };
 
 class UnSetEnvCommand : public BuiltInCommand {
 public:
     UnSetEnvCommand(const char *cmd_line);
-
-    virtual ~UnSetEnvCommand() {
-    }
-
+    virtual ~UnSetEnvCommand() {}
     void execute() override;
 };
 
 class GetFileTypeCommand : public BuiltInCommand {
 public:
     GetFileTypeCommand(const char *cmd_line);
-
-    virtual ~GetFileTypeCommand() {
-    }
-
+    virtual ~GetFileTypeCommand() {}
     void execute() override;
 };
 
@@ -335,7 +309,7 @@ private:
     // TODO: Add your data members
     std::string prompt = "smash";
     JobsList jobs;
-    std::unordered_map<std::string, Command*> aliases;
+    std::vector<pair<std::string, Command*>> aliases;
     bool isActive = true;
     char* OLDPWD = nullptr;
     char* promptMessage;
@@ -358,7 +332,7 @@ public:
 
     void executeCommand(const char *cmd_line);
     char** oldPwdPointer();
-    std::list<std::pair<std::string, std::string>>* getExistingAliases();
+    std::vector<std::pair<std::string, std::string>>* getExistingAliases();
     char* getPromptMessage() const;
 
     void setCurrentForegroundPID(int pid);
