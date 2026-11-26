@@ -7,7 +7,9 @@
 #include <map>
 #include<regex>
 #include <unordered_map>
+#include <utility> 
 #include <pthread.h>
+#include <climits>
 
 #define COMMAND_MAX_LENGTH (200)
 #define COMMAND_MAX_ARGS (20)
@@ -18,6 +20,7 @@ protected:
     char** arguments;
     int numOfArguments;
     const std::list<std::string>* reserved_commands;
+    bool timeout=false;//default
 
     // TODO: Add your data members
 public:
@@ -33,6 +36,9 @@ public:
     std::string printableCommand();
 
     int isNumber(std::string arg); //returns the number if arg is a number, -1 otherwise
+
+    void SetAsTimeout();
+    bool getTimeout();
 
     char** removeAmpersandFromArguments(); //removes "&"" from last argument (or as the last argument) if exists and returns the modified arguments array. Replacing removeAmpersand
     char** getArguments();
@@ -114,17 +120,6 @@ public:
     void execute() override;
 };
 
-class RedirectionCommand : public Command {
-    // TODO: Add your data members
-public:
-    explicit RedirectionCommand(const char *cmd_line);
-
-    virtual ~RedirectionCommand() {
-    }
-
-    void execute() override;
-};
-
 class PipeCommand : public Command {
     // TODO: Add your data members
 public:
@@ -147,12 +142,21 @@ public:
 };
 
 class TimeoutCommand : public Command {
-    // TODO: Add your data members **BONUS: 10 Points**
 public:
+    std::string raw_cmd_line;
+    std::string inner_command;
+    pid_t pid;
+    int duration;
+    int start_time;
+    //cmd_line from Command class
+
+
+    TimeoutCommand();
     TimeoutCommand(const char *cmd_line);
 
-    virtual ~TimeoutCommand() {
-    }
+    int getRemainingTime();
+
+    virtual ~TimeoutCommand() {}
 
     void execute() override;
 };
@@ -199,12 +203,11 @@ public:
 };
 
 class QuitCommand : public BuiltInCommand {
-    // TODO: Add your data members public:
+private:
+    JobsList* jobs;
+public:
     QuitCommand(const char *cmd_line, JobsList *jobs);
-
-    virtual ~QuitCommand() {
-    }
-
+    virtual ~QuitCommand() {}
     void execute() override;
 };
 
@@ -301,23 +304,38 @@ public:
     unsigned long calculateDiskSpace(const std::string& path);
 };
 
+class RedirectionCommand : public Command {
+    // TODO: Add your data members
+    //It true, then we got <<, else we got <
+    bool append;
+    std::string newOutputChannel;
+    std::string commandUntilRedirection;
+public:
+    explicit RedirectionCommand(const char *cmd_line, bool isAppend);
+
+    virtual ~RedirectionCommand() {
+    }
+
+    void execute() override;
+};
 
 class SmallShell {
 private:
     // TODO: Add your data members
-    std::string prompt = "smash";
     //JobsList jobs; - theres a linked list of jobs under public
-    std::unordered_map<std::string, Command*> aliases;
-
-    char* OLDPWD = nullptr;
+    //std::vector<pair<std::string, Command*>> aliases;
     char* promptMessage;
+    char* OLDPWD = nullptr;
     int foregroundPID;
+    bool isActive = true;
 
     SmallShell();
 
 public:
     std::list<std::pair<std::string, std::string>>* existing_aliases; //aliases are the keys
     JobsList* jobs; //HERE
+    std::list<TimeoutCommand>* timed_commands;
+    TimeoutCommand curr_timeout;
 
     Command *CreateCommand(const char *cmd_line);
 
@@ -335,7 +353,8 @@ public:
     void executeCommand(const char *cmd_line);
     char** oldPwdPointer();
     std::list<std::pair<std::string, std::string>>* getExistingAliases();
-    char* getPromptMessage() const;
+    std::string getPromptMessage();
+    void setPromptMessage(char* newPrompt);
 
     void setCurrentForegroundPID(int pid);
     int getCurrentForegroundPID();
@@ -343,17 +362,20 @@ public:
     bool isAlias(std::string name);
     void removeAlias(const std::string& key_to_remove);
     std::string getAliasCmdByName(std::string name);
-    
-
 
     // TODO: add extra methods as needed
-    std::string getPrompt();
-
-    void setPrompt(std::string newPrompt);
 
     void printAliases();
 
     void addAlias(std::string alias, Command* cmd);
+
+    bool getIsActive();
+
+    void setIsActive(bool isActive);
+
+    void addTimedCommand(TimeoutCommand command);
+    void RemoveTimedCommand(pid_t pid);
+
 };
 
 #endif //SMASH_COMMAND_H_

@@ -10,15 +10,26 @@ int main(int argc, char *argv[]) {
         perror("smash error: failed to set ctrl-C handler");
     }
 
+    struct sigaction sa;
+    sa.sa_handler = alarmHandler; // Tie it to our function
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART;     // Tells system calls to resume after being interrupted
+
+    // Register our handler for SIGTSTP (Ctrl+Z)
+    if (sigaction(SIGALRM, &sa, nullptr) < 0) {
+        perror("smash error: failed to set alarm handler");
+        return 1;
+    }
+
     //TODO: setup sig alarm handler (timeout bonus)
 
 
     SmallShell &smash = SmallShell::getInstance();
-    while (true) {
-        std::string prompt = smash.getPrompt() + "> ";
+    while (smash.getIsActive()) {
+        std::string prompt = smash.getPromptMessage() + "> ";
         std::cout << prompt;
         std::string cmd_line;
-        std::getline(std::cin, cmd_line);
+        if (!std::getline(std::cin, cmd_line)) { break; }
         smash.executeCommand(cmd_line.c_str());
     }
     return 0;

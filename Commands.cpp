@@ -176,6 +176,14 @@ char** Command::getArguments(){
     return this->arguments;
 }
 
+void Command::SetAsTimeout(){
+    this->timeout=true;
+}
+
+bool Command::getTimeout(){
+    return this->timeout;
+}
+
 BuiltInCommand::BuiltInCommand(const char *cmd_line) : Command(cmd_line) {
     this->arguments = this->removeAmpersandFromArguments();
 }
@@ -183,17 +191,6 @@ BuiltInCommand::BuiltInCommand(const char *cmd_line) : Command(cmd_line) {
 EmptyCommand::EmptyCommand(const char *cmd_line) : Command(cmd_line) {}
 
 void EmptyCommand::execute() {}
-
-void ChangePromptCommand::execute(){
-    std::string newPrompt;
-    if (this->numOfArguments == 1){
-        newPrompt = "smash";
-    }
-    else{
-        newPrompt = std::string(this->arguments[1]);
-    }
-    SmallShell::getInstance().setPrompt(newPrompt);
-}
 
 ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 
@@ -493,6 +490,7 @@ void JobsList::removeFinishedJobs() {
         }
         else if (result == it->pid) {
             if (WIFEXITED(status) || WIFSIGNALED(status)) { //exit or SIGKILLed
+                SmallShell::getInstance().RemoveTimedCommand(it->pid);
                 if (it->job_command != nullptr) {
                     delete it->job_command;
                     it->job_command = nullptr;
@@ -508,6 +506,7 @@ void JobsList::removeFinishedJobs() {
         }
 
         else if (result == -1) { //process doesnt exist
+            SmallShell::getInstance().RemoveTimedCommand(it->pid);
             if (it->job_command != nullptr) {
                 delete it->job_command;
                 it->job_command = nullptr;
@@ -573,6 +572,7 @@ void ForegroundCommand::execute(){
         }
 
         else{
+            SmallShell::getInstance().RemoveTimedCommand(job->pid);
             jobs->removeJobById(job->jobID);
         }
 
@@ -630,19 +630,34 @@ void KillCommand::execute() {
 
 }
 
+QuitCommand::QuitCommand(const char* cmd_line, JobsList* jobs): BuiltInCommand(cmd_line){
+    this->jobs = jobs;
+}
+
+void QuitCommand::execute(){
+    if (this->numOfArguments > 1){
+        for(int i = 1; i < this->numOfArguments; i++){
+            if (string(this->arguments[i]) == "kill"){
+                this->jobs->killAllJobs();
+            }
+        }
+    }
+    SmallShell::getInstance().setIsActive(false);
+}
+
 GetFileTypeCommand::GetFileTypeCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
 
 void GetFileTypeCommand::execute(){
 
-    if (this->numOfArguments > 1) {
-        perror("smash error: getfiletype: invalid arguments ");
+    if (this->numOfArguments != 2) {
+        std::cerr <<"smash error: getfiletype: invalid arguments"<<endl;
         return;
     }
 
-    const char* path = this->arguments[0];
+    const char* path = this->arguments[1];
     struct stat sb;
     if(lstat(path, &sb) ==-1){
-        perror("smash error: getfiletype: invalid arguments ");
+        perror("smash error: getfiletype: invalid arguments");
         return;
     }
 
@@ -675,13 +690,13 @@ void GetFileTypeCommand::execute(){
         type = "socket";
     }
     else{
-        perror("smash error: getfiletype: invalid arguments ");
+        std::cerr <<"smash error: getfiletype: invalid arguments"<<endl;
         return;
     }
 
     long long size = sb.st_size;
 
-    std::cout<<path<<"'s type is "<< type <<" and takes up " << size << " bytes";
+    std::cout<<path<<"'s type is \""<< type <<"\" and takes up " << size << " bytes"<<endl;
     return;
 }
 
@@ -793,13 +808,19 @@ void DiskUsageCommand::execute() {
             unsigned long result = (blocksTotal + 1) / 2;
             std::cout << "Total disk usage: " << result << " KB" << std::endl;
             exit(0);
-            //Father. Add job to job list!
+        
+        //Father. Add job to job list!
         } else {
-            Command * copy = new DiskUsageCommand(this->cmdLine);
+            TimeoutCommand curr = SmallShell::getInstance().curr_timeout;
+            if (curr.inner_command != "") {
+                curr.pid = sonPid;
+                SmallShell::getInstance().addTimedCommand(curr);
+            }
+            Command *copy = new DiskUsageCommand(this->cmdLine);
             SmallShell::getInstance().getJobsListPointer()->addJob(copy, sonPid);
             return;
         }
-        //The command should run in the foreground
+    //The command should run in the foreground
     } else {
         unsigned long blocksTotal = calculateDiskSpace(pathToDU);
         //Round up the result as required
@@ -872,6 +893,12 @@ void ExternalCommand::execute(){
     }
 
     else{//father
+        TimeoutCommand curr = SmallShell::getInstance().curr_timeout;
+        if(curr.inner_command != ""){
+            curr.pid = pid;
+            SmallShell::getInstance().addTimedCommand(curr);
+        }
+
         if(this->background){
             if(jobs != nullptr){
                 Command* copy = new ExternalCommand(this->cmdLine);
@@ -906,6 +933,9 @@ void ExternalCommand::execute(){
                     }
                 }
             }
+            else{
+                SmallShell::getInstance().RemoveTimedCommand(pid);
+            }
 
             SmallShell::getInstance().setCurrentForegroundPID(0);
         }
@@ -936,12 +966,144 @@ void ExternalCommand::freeArray(char** array_to_delete) {
     free(array_to_delete);
 }
 
+RedirectionCommand::RedirectionCommand(const char *cmd_line, bool isAppend) :
+Command(cmd_line), append(isAppend) {
+    string line(cmd_line);
+    //rd = redirection ==== >>
+    size_t rdIndex = line.find('>');
+    string firstHalf = line.substr(0, rdIndex);
+    string commandToExecute = _trim(firstHalf);
+    this->commandUntilRedirection = commandToExecute;
+    //for > we add 1 to go over that character
+    rdIndex++;
+    //If we have >>, the second half will begin 2 places after rdIndex
+    if (this->append) {
+        rdIndex++;
+    }
+    string secondHalf = line.substr(rdIndex);
+    string newOutput = _trim(secondHalf);
+    //If we have &, we should ignore it. So remove it.
+    if (!newOutput.empty() && newOutput.back() == '&') {
+        newOutput.pop_back();
+    }
+    this->newOutputChannel = newOutput;
+}
+
+void RedirectionCommand::execute() {
+    //Backup cout. cout will always be index 1 on the FDT!
+    int stdCOutFDSafe = dup(1);
+    if (stdCOutFDSafe == -1) {
+        perror("smash error: dup failed");
+        return;
+    }
+    int newOutputFD;
+    if (this->append) {
+        //We use open with append settings. 0666 means writing and reading permissions for everyone
+        newOutputFD = open(this->newOutputChannel.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0666);
+    }
+    else {
+        //TRUNC is for override.
+        newOutputFD = open(this->newOutputChannel.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    }
+    if (newOutputFD == -1) {
+        perror("smash error: open failed");
+        return;
+    }
+    //We now define the cout to be the new output file.
+    //After this line, FDT[1] will be the new output FD!
+    int replacementResult = dup2(newOutputFD, 1);
+    if (replacementResult == -1) {
+        perror("smash error: dup2 failed");
+        //If dup2 failed, we should close the other FDs we created!
+        if (close(stdCOutFDSafe) == -1) {
+            perror("smash error: close failed");
+        }
+        if (close(newOutputFD) == -1) {
+            perror("smash error: close failed");
+        }
+        return;
+    }
+    //Close newOutputFD. We already have a copy on FDT[1]...
+    if (close(newOutputFD) == -1) {
+        perror("smash error: close failed");
+        return;
+    }
+    //Execute the command. We pass it the part until < or <<
+    SmallShell::getInstance().executeCommand(this->commandUntilRedirection.c_str());
+    //We put cout back on FDT[1].
+    if (dup2(stdCOutFDSafe, 1) == -1) {
+        perror("smash error: dup2 failed");
+        return;
+    }
+    //Close the cout copy fd!
+    if (close(stdCOutFDSafe) == -1) {
+        perror("smash error: close failed");
+        return;
+    }
+}
+
+TimeoutCommand::TimeoutCommand() : Command(""), pid(-1), duration(0), start_time(0) {}
+
+TimeoutCommand::TimeoutCommand(const char *cmd_line) : Command(cmd_line){
+    
+    this->raw_cmd_line = _trim(std::string(cmd_line));
+    this->timeout=true;
+
+    this->start_time = time(nullptr);
+}
+
+int TimeoutCommand::getRemainingTime(){
+    return (this->duration+this->start_time)-time(nullptr);
+}
+
+void TimeoutCommand::execute(){
+    if(this->numOfArguments < 3){
+        std::cerr << "smash error: timeout: invalid arguments" << std::endl;
+        return;
+    }
+    if (this->inner_command.empty() || this->inner_command == "&"){
+        std::cerr << "smash error: timeout: invalid arguments" << std::endl;
+        return;
+    }
+
+    int dur = isNumber(this->arguments[1]);
+    if (dur <= 0){
+        std::cerr << "smash error: timeout: invalid arguments" << std::endl;
+        return;
+    }
+
+    this->duration=dur;
+
+    std::string s = _ltrim(std::string(this->raw_cmd_line)); // strip leading spaces before "timeout"
+
+    // 1. Skip "timeout"
+    size_t pos = s.find_first_of(WHITESPACE);
+    if (pos != std::string::npos) {
+        s = _ltrim(s.substr(pos)); // now starts at <duration>
+    }
+
+    // 2. Skip <duration>
+    pos = s.find_first_of(WHITESPACE);
+    if (pos != std::string::npos) {
+        this->inner_command = _ltrim(s.substr(pos)); // everything after <duration>, left-trimmed
+    } 
+    else {
+        this->inner_command = "";
+    }
+
+    TimeoutCommand prev_timeout = SmallShell::getInstance().curr_timeout;
+    SmallShell::getInstance().curr_timeout = *this;
+    SmallShell::getInstance().executeCommand(this->inner_command.c_str());
+    SmallShell::getInstance().curr_timeout = prev_timeout;
+}
+
 
 SmallShell::SmallShell() {
     this->promptMessage = new char[COMMAND_MAX_LENGTH];
     strcpy(this->promptMessage, "smash");
     this->existing_aliases = new std::list<std::pair<std::string, std::string>>();
     this->jobs = new JobsList();
+    this->timed_commands = new std::list<TimeoutCommand>();
 }
 
 SmallShell::~SmallShell() {
@@ -950,6 +1112,7 @@ SmallShell::~SmallShell() {
     delete this->promptMessage;
     delete this->existing_aliases;
     delete this->jobs;
+    delete this->timed_commands;
 }
 
 
@@ -985,7 +1148,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     if (cmd_s.empty()) {
         return new EmptyCommand(cmd_line);
     }
-    /*
+    
     //We found < so we have either < or <<. Either way, it's I/O redirection.
     if (cmd_s.find(">>") != std::string::npos) {
         return new RedirectionCommand(cmd_line, true);
@@ -994,7 +1157,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         return new RedirectionCommand(cmd_line, false);
     }
     
-    
+    /*
     //We found | so we have either | or |&. Either way, it's Pipe command.
     if (cmd_s.find("|&") != std::string::npos) {
         return new PipeCommand(cmd_line, 2, true);
@@ -1002,11 +1165,13 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     else if (cmd_s.find('|') != std::string::npos) {
         return new PipeCommand(cmd_line, 1, false);
     }
-    */
-
+    
+*/
     if (firstWord.compare("chprompt") == 0 || firstWord.compare("chprompt&") == 0 || firstWord.compare("chprompt &") == 0){
-        //
+        return new EmptyCommand(cmd_line);//for now
+        //return new ChangePromptCommand(cmd_line);
     }
+    
     else if (firstWord.compare("showpid") == 0 || firstWord.compare("showpid&") == 0 || firstWord.compare("showpid &") == 0){
         return new ShowPidCommand(cmd_line);
     }
@@ -1025,13 +1190,13 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         return new UnAliasCommand(cmd_line);
     }
     else if (firstWord.compare("jobs") == 0 || firstWord.compare("jobs&") == 0) {
-        //
+        return new EmptyCommand(cmd_line);//for now
     }
     else if (firstWord.compare("kill") == 0) {
         return new KillCommand(cmd_line);
     }
     else if (firstWord.compare("quit") == 0 || firstWord.compare("quit&") == 0) {
-        //;
+        return new QuitCommand(cmd_line, this->jobs);
     }
     else if (firstWord.compare("fg") == 0) {
         return new ForegroundCommand(cmd_line);
@@ -1044,6 +1209,13 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         return new WhoAmICommand(cmd_line);
     }
     */
+    else if (firstWord.compare("getfiletype") == 0 || firstWord.compare("getfiletype&") == 0) {
+        return new GetFileTypeCommand(cmd_line);
+    }
+    else if (firstWord.compare("timeout") == 0 || firstWord.compare("timeout&") == 0) {
+        return new TimeoutCommand(cmd_line);
+    }
+
     else {
         return new ExternalCommand(cmd_line);
     }
@@ -1061,32 +1233,28 @@ void SmallShell::executeCommand(const char *cmd_line) {
     }
 }
 
-std::string SmallShell::getPrompt(){
-    return this->prompt;
+bool SmallShell::getIsActive(){
+    return this->isActive;
 }
 
-void SmallShell::setPrompt(std::string newPrompt){
-    this->prompt = newPrompt;
+void SmallShell::setIsActive(bool isActive){
+    this->isActive = isActive;
 }
 
-void SmallShell::printAliases(){
-    for (const auto& pair : this->aliases){
-        std::cout << pair.first << "=" << std::string(pair.second->getCmdLine()) << std::endl;
-    }
+std::string SmallShell::getPromptMessage(){
+    return std::string(this->promptMessage);
 }
 
-void SmallShell::addAlias(std::string alias, Command* cmd){
-    this->aliases[alias] = cmd;
+void SmallShell::setPromptMessage(char* newPrompt){
+    this->promptMessage = newPrompt;
 }
 
-//We return the address of the OLDPWD variable, so we could write to it and change it.
-char** SmallShell::oldPwdPointer() {
-    return &(this->OLDPWD);
+std::list<std::pair<std::string, std::string>>* SmallShell::getExistingAliases(){
+    return this->existing_aliases;
 }
 
-//Return the prompt pointer so we could modify it outside the class.
-char* SmallShell::getPromptMessage() const {
-    return this->promptMessage;
+JobsList* SmallShell::getJobsListPointer(){
+    return this->jobs;
 }
 
 void SmallShell::setCurrentForegroundPID(int pid){
@@ -1097,9 +1265,23 @@ int SmallShell::getCurrentForegroundPID(){
     return this->foregroundPID;
 }
 
-JobsList* SmallShell::getJobsListPointer() {
-    return this->jobs;
+char** SmallShell::oldPwdPointer() {
+    return &(this->OLDPWD);
 }
+
+void SmallShell::printAliases(){
+    list<pair<string, string>>* aliases = SmallShell::getInstance().getExistingAliases();
+
+    if(aliases == nullptr){
+        return;
+    }
+
+    for(auto i = aliases->begin(); i != aliases->end(); ++i){
+        std::cout << i->first << "='" << i->second << "'\n";
+
+    }
+}
+
 
 bool SmallShell::isAlias(std::string name){
     for(const auto& pair :*this->existing_aliases){
@@ -1142,6 +1324,51 @@ string SmallShell::getAliasCmdByName(string name){
     return "";
 }
 
-list<pair<string, string>>* SmallShell::getExistingAliases(){
-    return this->existing_aliases;
+void SmallShell::addAlias(std::string alias, Command* cmd){
+    this->existing_aliases->emplace_back(make_pair(alias, cmd->getCmdLine()));
+}
+
+void SmallShell::addTimedCommand(TimeoutCommand command) {
+    sigset_t mask, old_mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGALRM);
+    sigprocmask(SIG_BLOCK, &mask, &old_mask);
+
+    this->timed_commands->push_back(command);
+    int min_time = INT_MAX;
+    for (auto& cmd : *this->timed_commands) {
+        int rem = cmd.getRemainingTime();
+        if (rem < min_time) {
+            min_time = rem;
+        }
+    }
+    if (min_time <= 0) {
+        min_time = 1;
+    }
+    alarm(min_time);
+
+    sigprocmask(SIG_SETMASK, &old_mask, nullptr);
+}
+
+void SmallShell::RemoveTimedCommand(pid_t pid) {
+    if (timed_commands == nullptr || timed_commands->empty()) {
+        return;
+    }
+
+    sigset_t mask, old_mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGALRM);
+    sigprocmask(SIG_BLOCK, &mask, &old_mask);
+
+    auto it = timed_commands->begin();
+    while (it != timed_commands->end()) {
+        if (it->pid == pid) {
+            it = this->timed_commands->erase(it);
+            break;
+        } else {
+            ++it;
+        }
+    }
+
+    sigprocmask(SIG_SETMASK, &old_mask, nullptr);
 }
