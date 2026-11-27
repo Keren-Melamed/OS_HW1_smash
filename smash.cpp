@@ -27,7 +27,7 @@ int main(int argc, char *argv[]) {
     SmallShell &smash = SmallShell::getInstance();
     while (smash.getIsActive()) {
         std::string prompt = smash.getPromptMessage() + "> ";
-        std::cout << prompt;
+        std::cout << prompt << std::flush;
         std::string cmd_line;
         if (!std::getline(std::cin, cmd_line)) { break; }
         smash.executeCommand(cmd_line.c_str());

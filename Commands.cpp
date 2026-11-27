@@ -173,6 +173,7 @@ void PipeCommand::execute(){
         perror("smash error: pipe failed");
         return;
     }
+    cout << flush;
     pid_t pid1 = fork();
     if (pid1 < 0){
         perror("smash error: fork failed");
@@ -193,6 +194,7 @@ void PipeCommand::execute(){
         exit(0);
     }
     else {
+        cout << flush;
         pid_t pid2 = fork();
         if (pid2 < 0) {
             perror("smash error: fork failed");
@@ -714,7 +716,7 @@ void JobsList::killAllJobs(){
             perror("smash error: kill failed");
             return;
         }
-        std::cout << entry.pid << ":" << entry.job_command->printableCommand() << endl;
+        std::cout << entry.pid << ": " << entry.job_command->printableCommand() << endl;
     }
     return;
 
@@ -1127,6 +1129,7 @@ void RedirectionCommand::execute() {
     }
     //We now define the cout to be the new output file.
     //After this line, FDT[1] will be the new output FD!
+    cout << flush;
     int replacementResult = dup2(newOutputFD, 1);
     if (replacementResult == -1) {
         perror("smash error: dup2 failed");
@@ -1147,6 +1150,7 @@ void RedirectionCommand::execute() {
     //Execute the command. We pass it the part until < or <<
     SmallShell::getInstance().executeCommand(this->commandUntilRedirection.c_str());
     //We put cout back on FDT[1].
+    cout << flush;
     if (dup2(stdCOutFDSafe, 1) == -1) {
         perror("smash error: dup2 failed");
         return;
@@ -1227,7 +1231,7 @@ SmallShell::~SmallShell() {
 */
 Command *SmallShell::CreateCommand(const char *cmd_line) {
     string cmd_s = _trim(string(cmd_line));
-    string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
+    string firstWord = cmd_s.substr(0, cmd_s.find_first_of(WHITESPACE));
 
     if (firstWord.compare("alias") == 0 || firstWord.compare("alias&") == 0) {
         return new AliasCommand(cmd_line);
@@ -1239,7 +1243,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
             string alias_value = getAliasCmdByName(firstWord);
             string rest_of_line = "";
 
-            size_t first_space_pos = cmd_s.find_first_of(" \n");
+            size_t first_space_pos = cmd_s.find_first_of(WHITESPACE);
             if(first_space_pos != string::npos){
                 rest_of_line = cmd_s.substr(first_space_pos);
             }
@@ -1247,7 +1251,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
             expanded_cmd_str = alias_value + rest_of_line;
             cmd_line = expanded_cmd_str.c_str();
             cmd_s = _trim(expanded_cmd_str);
-            firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
+            firstWord = cmd_s.substr(0, cmd_s.find_first_of(WHITESPACE));
         }
     }
 
@@ -1274,6 +1278,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     
     if (firstWord.compare("chprompt") == 0 || firstWord.compare("chprompt&") == 0 || firstWord.compare("chprompt &") == 0){
         return new ChangePromptCommand(cmd_line);
+    }
+    else if(firstWord.compare("alias") == 0 || firstWord.compare("alias&") == 0 || firstWord.compare("alias &") == 0){
+        return new AliasCommand(cmd_line);
     }
     
     else if (firstWord.compare("showpid") == 0 || firstWord.compare("showpid&") == 0 || firstWord.compare("showpid &") == 0){
