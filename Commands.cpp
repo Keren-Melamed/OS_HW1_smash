@@ -117,7 +117,7 @@ Command::~Command(){
         free(this->arguments[i]);
     }
     free(this->arguments);
-    // free(this->cmdLine);
+    //free(this->cmdLine);
 }
 
 pid_t Command::getSmashPid() const {
@@ -213,8 +213,10 @@ ExternalCommand::ExternalCommand(const char* cmd_line) : Command(cmd_line){
 }
 
 void ExternalCommand::execute(){
-    int pos_wildcard1 = string(this->cmdLine).find('*');
-    int pos_wildcard2 = string(this->cmdLine).find('?');
+
+    JobsList* jobs = SmallShell::getInstance().getJobsListPointer();
+    size_t pos_wildcard1 = string(this->cmdLine).find('*');
+    size_t pos_wildcard2 = string(this->cmdLine).find('?');
     pid_t pid = fork();
     if (pid < 0){
         perror("smash error: fork failed");
@@ -223,29 +225,59 @@ void ExternalCommand::execute(){
     if (pid == 0){
         setpgrp();
         if (pos_wildcard1 == string::npos && pos_wildcard2 == string::npos){
-            execvp(this->arguments[0], this->arguments);
-            perror("smash error: execvp failed");
-            exit(1);
+            if(execvp(this->arguments[0], this->arguments)==-1){
+                perror("smash error: execvp failed");
+                _exit(1);
+            }
+
         }
         else{
             char* cmdLineCopy = strdup(this->cmdLine);
             _removeBackgroundSign(cmdLineCopy);
-            execl("/bin/bash", "bash", "-c", cmdLineCopy, (char*)nullptr);
-            perror("smash error: execl failed");
-            exit(1);
+            if(execl("/bin/bash", "bash", "-c", cmdLineCopy, (char*)nullptr)==-1){
+                perror("smash error: execl failed");
+                _exit(1);
+            }
+
         }
     }
     else{
-        if (!this->isBackground){
-            SmallShell::getInstance().setCurrentForegroundPID(pid);
-            if(waitpid(pid, NULL, 0) == -1){
-                perror("smash error: waitpid failed");
-                return;
-            }
-            SmallShell::getInstance().setCurrentForegroundPID(0);
+        TimeoutCommand curr = SmallShell::getInstance().curr_timeout;
+        if (curr.inner_command != "") {
+            curr.pid = pid;
+            SmallShell::getInstance().addTimedCommand(curr);
         }
-        else{
-            SmallShell::getInstance().getJobsListPointer()->addJob(this, pid);
+
+        if (this->isBackground){
+            if (jobs != nullptr) {
+                Command* copy = new ExternalCommand(this->cmdLine);
+                jobs->addJob(copy, pid);
+            }
+            else{
+                SmallShell::getInstance().setCurrentForegroundPID(pid);
+
+                int status;
+                if (waitpid(pid, &status, WUNTRACED) < 0) {
+                    perror("smash error: waitpid failed");
+                }
+
+                if (WIFSTOPPED(status)) {
+                    if (jobs != nullptr) {
+                        Command* copy = new ExternalCommand(this->cmdLine);
+                        jobs->addJob(copy, pid);
+
+                        int last_id = jobs->getLastJob()->jobID;
+                        JobsList::JobEntry* entry = jobs->getJobById(last_id);
+                        if (entry != nullptr) {
+                            entry->isStopped = true;
+                        }
+                    }
+                }
+                else{
+                    SmallShell::getInstance().RemoveTimedCommand(pid);
+                }
+                SmallShell::getInstance().setCurrentForegroundPID(0);
+            }
         }
     }
 }
@@ -528,7 +560,7 @@ void UnAliasCommand::execute(){
         std::cerr << "smash error: unalias: not enough arguments" << std::endl;
         return;
     }
-    vector<pair<string, string>>*  aliases = SmallShell::getInstance().getExistingAliases();
+    std::list<std::pair<std::string, std::string>>*  aliases = SmallShell::getInstance().getExistingAliases();
 
     if(aliases == nullptr || aliases->empty()){
         return;
@@ -809,7 +841,7 @@ void ForegroundCommand::execute(){
 
 }
 
-KillCommand::KillCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line){}
+KillCommand::KillCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
 
 void KillCommand::execute() {
     if (arguments[1] == nullptr || arguments[2] == nullptr || arguments[3] != nullptr) {
@@ -1057,128 +1089,6 @@ void DiskUsageCommand::execute() {
     }
 }
 
-ExternalCommand::ExternalCommand(const char *cmd_line) : Command(cmd_line){
-    this->background = false;
-
-    if(_isBackgroundComamnd(cmd_line)){
-        this->background = true;
-    }
-}
-
-void ExternalCommand::execute(){
-    JobsList* jobs = SmallShell::getInstance().getJobsListPointer();
-
-    string cmd_line = this->printableCommand();
-    char* clean_cmd_line = strdup(this->printableCommand().c_str());
-    _removeBackgroundSign(clean_cmd_line);
-    Command* no_ampersand = new ExternalCommand(clean_cmd_line);
-    char** no_amp_args = no_ampersand->getArguments();
-
-    pid_t pid = fork();
-
-    if(pid <0){
-        perror("smash error: fork failed");
-        if(no_ampersand != nullptr) {
-            delete no_ampersand;
-        }
-
-        if(clean_cmd_line != nullptr) {
-            free(clean_cmd_line);
-        }
-        return;
-    }
-
-    if(pid ==0){ //child
-        setpgrp();
-        if(cmd_line.find("*") == std::string::npos && cmd_line.find("?") == std::string::npos){//simple command
-            if(execvp(no_amp_args[0], no_amp_args) == -1){
-                perror("smash error: execvp failed");
-                if(no_ampersand != nullptr) {
-                    delete no_ampersand;
-                }
-
-                if(clean_cmd_line != nullptr) {
-                    free(clean_cmd_line);
-                }
-                _exit(1);
-            }
-        }
-        else{//complex command
-
-            char** bash_args = new char*[4];
-            bash_args[0] = strdup("/bin/bash");
-            bash_args[1] = strdup("-c");
-            bash_args[2] = strdup(clean_cmd_line);
-            bash_args[3] = nullptr;
-
-            if(execv("/bin/bash", bash_args) == -1){
-                perror("smash error: execv failed");
-                this->freeArray(bash_args);
-                //this->freeArray(args_execvp);
-                _exit(1);
-            }
-        }
-    }
-
-    else{//father
-        TimeoutCommand curr = SmallShell::getInstance().curr_timeout;
-        if(curr.inner_command != ""){
-            curr.pid = pid;
-            SmallShell::getInstance().addTimedCommand(curr);
-        }
-
-        if(this->background){
-            if(jobs != nullptr){
-                Command* copy = new ExternalCommand(this->cmdLine);
-                jobs->addJob(copy, pid);
-            }
-
-            int status;
-            if(waitpid(pid, &status, WNOHANG)< 0){
-                perror("smash error: waitpid failed");
-            }
-
-        }
-
-        else{
-            SmallShell::getInstance().setCurrentForegroundPID(pid);
-
-            int status;
-            if (waitpid(pid, &status, WUNTRACED) < 0) {
-                perror("smash error: waitpid failed");
-            }
-
-            if (WIFSTOPPED(status)) {
-                if (jobs != nullptr) {
-                    Command* copy = new ExternalCommand(this->cmdLine);
-                    jobs->addJob(copy, pid);
-
-                    // Mark its state status as explicitly stopped in our tracking database
-                    int last_id = jobs->getLastJob()->jobID;
-                    JobsList::JobEntry* entry = jobs->getJobById(last_id);
-                    if (entry != nullptr) {
-                        entry->isStopped = true;
-                    }
-                }
-            }
-            else{
-                SmallShell::getInstance().RemoveTimedCommand(pid);
-            }
-
-            SmallShell::getInstance().setCurrentForegroundPID(0);
-        }
-
-        if(no_ampersand != nullptr) {
-            delete no_ampersand;
-        }
-
-        if(clean_cmd_line != nullptr) {
-            free(clean_cmd_line);
-        }
-
-    }
-
-}
 
 void ExternalCommand::freeArray(char** array_to_delete) {
     if (array_to_delete == nullptr) {
