@@ -472,12 +472,8 @@ void AliasCommand::execute(){
         } 
         else{
             pos = std::string(this->cmdLine).find('=');
-            //std::string aliasCmdLine = std::string(this->cmdLine).substr(pos + 1);
-            //aliasCmdLine.erase(std::remove(aliasCmdLine.begin(), aliasCmdLine.end(), '\''), aliasCmdLine.end());
-            std::string aliasCmdLine = _trim(std::string(this->cmdLine).substr(pos + 1));
-            if (aliasCmdLine.size() >= 2 && aliasCmdLine.front() == '\'' && aliasCmdLine.back() == '\'') {
-                aliasCmdLine = aliasCmdLine.substr(1, aliasCmdLine.size() - 2);
-            }
+            std::string aliasCmdLine = std::string(this->cmdLine).substr(pos + 1);
+            aliasCmdLine.erase(std::remove(aliasCmdLine.begin(), aliasCmdLine.end(), '\''), aliasCmdLine.end());
             Command* cmd = SmallShell::getInstance().CreateCommand(aliasCmdLine.c_str());
             SmallShell::getInstance().addAlias(alias, cmd);
             delete tmp;
@@ -720,7 +716,7 @@ void JobsList::killAllJobs(){
             perror("smash error: kill failed");
             return;
         }
-        std::cout << entry.pid << ":  " << entry.job_command->printableCommand() << endl;
+        std::cout << entry.pid << ": " << entry.job_command->printableCommand() << endl;
     }
     return;
 
@@ -1237,12 +1233,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     string cmd_s = _trim(string(cmd_line));
     string firstWord = cmd_s.substr(0, cmd_s.find_first_of(WHITESPACE));
 
-    if(cmd_s.empty()){
-        return new EmptyCommand(cmd_line);
+    if (firstWord.compare("alias") == 0 || firstWord.compare("alias&") == 0) {
+        return new AliasCommand(cmd_line);
     }
-    const string DELIMS = WHITESPACE + "><|&";
-    string firstWord = cmd_s.substr(0, cmd_s.find_first_of(DELIMS));
-
     string expanded_cmd_str ="";
 
     if (!this->aliases.empty() && firstWord.compare("alias") != 0) {
@@ -1273,62 +1266,64 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     else if (cmd_s.find('>') != std::string::npos) {
         return new RedirectionCommand(cmd_line, false);
     }
-    else if (cmd_s.find("|&") != std::string::npos || cmd_s.find('|') != std::string::npos) {
+    
+    
+    //We found | so we have either | or |&. Either way, it's Pipe command.
+    if (cmd_s.find("|&") != std::string::npos) {
+        return new PipeCommand(cmd_line);
+    }
+    else if (cmd_s.find('|') != std::string::npos) {
         return new PipeCommand(cmd_line);
     }
     
-    if (firstWord == "alias") {
-        return new AliasCommand(cmd_line);
-    }
-
-    else if (firstWord.compare("chprompt") == 0){
+    if (firstWord.compare("chprompt") == 0 || firstWord.compare("chprompt&") == 0 || firstWord.compare("chprompt &") == 0){
         return new ChangePromptCommand(cmd_line);
     }
     else if(firstWord.compare("alias") == 0 || firstWord.compare("alias&") == 0 || firstWord.compare("alias &") == 0){
         return new AliasCommand(cmd_line);
     }
     
-    else if (firstWord.compare("showpid") == 0){
+    else if (firstWord.compare("showpid") == 0 || firstWord.compare("showpid&") == 0 || firstWord.compare("showpid &") == 0){
         return new ShowPidCommand(cmd_line);
     }
-    else if (firstWord.compare("pwd") == 0) {
+    else if (firstWord.compare("pwd") == 0 || firstWord.compare("pwd&") == 0) {
         return new GetCurrDirCommand(cmd_line);
     }
     //& can come after the last argument (if there are any)
-    else if (firstWord.compare("cd") == 0) {
+    else if (firstWord.compare("cd") == 0 || firstWord.compare("cd&") == 0) {
       return new ChangeDirCommand(cmd_line, this->oldPwdPointer());
     }
-    else if (firstWord.compare("unsetenv") == 0) {
+    else if (firstWord.compare("unsetenv") == 0 || firstWord.compare("unsetenv&") == 0) {
         return new UnSetEnvCommand(cmd_line);
     }
 
     else if (firstWord.compare("unalias") == 0) {
         return new UnAliasCommand(cmd_line);
     }
-    else if (firstWord.compare("jobs") == 0) {
+    else if (firstWord.compare("jobs") == 0 || firstWord.compare("jobs&") == 0) {
         return new JobsCommand(cmd_line);
     }
     else if (firstWord.compare("kill") == 0) {
         return new KillCommand(cmd_line);
     }
-    else if (firstWord == "quit") {
+    else if (firstWord.compare("quit") == 0 || firstWord.compare("quit&") == 0) {
         return new QuitCommand(cmd_line, this->jobs);
     }
     else if (firstWord.compare("fg") == 0) {
         return new ForegroundCommand(cmd_line);
     }
-    else if (firstWord.compare("du") == 0) {
+    else if (firstWord.compare("du") == 0 || firstWord.compare("du&") == 0) {
         return new DiskUsageCommand(cmd_line);
     }
     
-    else if (firstWord.compare("whoami") == 0) {
+    else if (firstWord.compare("whoami") == 0 || firstWord.compare("whoami&") == 0) {
         return new WhoAmICommand(cmd_line);
     }
     
-    else if (firstWord.compare("getfiletype") == 0) {
+    else if (firstWord.compare("getfiletype") == 0 || firstWord.compare("getfiletype&") == 0) {
         return new GetFileTypeCommand(cmd_line);
     }
-    else if (firstWord.compare("timeout") == 0) {
+    else if (firstWord.compare("timeout") == 0 || firstWord.compare("timeout&") == 0) {
         return new TimeoutCommand(cmd_line);
     }
 
