@@ -1,0 +1,21 @@
+smash> smash> smash> smash> smash> smash> in_sub
+smash> smash> in_base
+smash> smash> in_sub
+smash> smash> in_sub
+smash> smash> smash> smash> smash> smash> 2 pid.txt
+smash> 2
+smash> smash> smash> first_line
+second_line
+smash> smash> overwritten
+smash> smash> redir_bg
+smash> smash> reg.txt's type is "regular file" and takes up 5 bytes
+smash> smash> my_fifo's type is "FIFO" and takes up 0 bytes
+smash> smash> my_link's type is "symbolic link" and takes up 7 bytes
+smash> smash> smash> smash> smash> Total disk usage: 8 KB
+smash> smash> Total disk usage: 8 KB
+smash> smash> smash> smash> f1.log
+f2.log
+smash> f10.log
+f1.log
+f2.log
+smash> smash> smash> smash> smash> 

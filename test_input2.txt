@@ -1,0 +1,49 @@
+cd -
+mkdir -p smash_test_env/sub
+echo in_base > smash_test_env/marker.txt
+echo in_sub > smash_test_env/sub/marker.txt
+cd smash_test_env/sub
+cat marker.txt
+cd ..
+cat marker.txt
+cd -
+cat marker.txt
+cd
+cat marker.txt
+cd ..
+cd a b
+cd nonexistent_dir
+showpid > pid.txt
+showpid ignored_arg >> pid.txt
+wc -l pid.txt
+grep -c ^smash pid.txt
+echo first_line > redir.txt
+echo second_line >> redir.txt
+cat redir.txt
+echo overwritten > redir.txt
+cat redir.txt
+echo redir_bg > bg_redir.txt&
+cat bg_redir.txt
+printf 12345 > reg.txt
+getfiletype reg.txt
+mkfifo my_fifo
+getfiletype my_fifo
+ln -s reg.txt my_link
+getfiletype my_link
+getfiletype
+mkdir du_dir
+printf 12345 > du_dir/a.txt
+ln -s a.txt du_dir/sym.txt
+du du_dir
+cd du_dir
+du
+cd ..
+du a b
+touch f1.log f2.log f10.log
+ls f?.log
+ls f*.log
+sleep 1 &
+sleep 1
+cd ..
+rm -rf smash_test_env
+quit
