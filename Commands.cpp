@@ -117,7 +117,7 @@ Command::~Command(){
         free(this->arguments[i]);
     }
     free(this->arguments);
-    //free(this->cmdLine);
+    free((void*)this->cmdLine);
 }
 
 pid_t Command::getSmashPid() const {
@@ -127,6 +127,19 @@ pid_t Command::getSmashPid() const {
 
 const char* Command::getCmdLine(){
     return this->cmdLine;
+}
+
+ChangePromptCommand::ChangePromptCommand(const char* cmd_line): BuiltInCommand(cmd_line) {}
+
+void ChangePromptCommand::execute(){
+    std::string newPrompt;
+    if (this->numOfArguments == 1){
+        newPrompt = "smash";
+    }
+    else{
+        newPrompt = std::string(this->arguments[1]);
+    }
+    SmallShell::getInstance().setPromptMessage(newPrompt);
 }
 
 PipeCommand::PipeCommand(const char* cmd_line) : Command(cmd_line){
@@ -348,10 +361,6 @@ std::string Command::printableCommand() {
     return std::string(this->cmdLine);
 }
 
-BuiltInCommand::BuiltInCommand(const char *cmd_line) : Command(cmd_line) {
-    this->arguments = this->removeAmpersandFromArguments();
-}
-
 EmptyCommand::EmptyCommand(const char *cmd_line) : Command(cmd_line) {}
 
 void EmptyCommand::execute() {}
@@ -432,21 +441,6 @@ void JobsCommand::execute(){
     this->jobs->printJobsList();
 }
 
-// QuitCommand::QuitCommand(const char* cmd_line, JobsList* jobs): BuiltInCommand(cmd_line){
-//     this->jobs = jobs;
-// }
-
-// void QuitCommand::execute(){
-//     if (this->numOfArguments > 1){
-//         for(int i = 1; i < this->numOfArguments; i++){
-//             if (string(this->arguments[i]) == "kill"){
-//                 this->jobs->killAllJobs();
-//             }
-//         }
-//     }
-//     SmallShell::getInstance().setIsActive(false);
-// }
-
 AliasCommand::AliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
 
 void AliasCommand::execute(){
@@ -461,8 +455,10 @@ void AliasCommand::execute(){
         }
         int pos = std::string(this->arguments[1]).find('=');
         std::string alias = std::string(this->arguments[1]).substr(0, pos);
-        if(dynamic_cast<ExternalCommand*>(SmallShell::getInstance().CreateCommand(alias.c_str())) == nullptr){ //check isn't builtin
+        Command* tmp=SmallShell::getInstance().CreateCommand(alias.c_str());
+        if(dynamic_cast<ExternalCommand*>(tmp) == nullptr || SmallShell::getInstance().isAlias(alias)){ //check isn't builtin
             std::cerr << "smash error: alias: " << alias << " already exists or is a reserved command" << endl;
+            delete tmp;
             return;
         } 
         else{
@@ -471,6 +467,7 @@ void AliasCommand::execute(){
             aliasCmdLine.erase(std::remove(aliasCmdLine.begin(), aliasCmdLine.end(), '\''), aliasCmdLine.end());
             Command* cmd = SmallShell::getInstance().CreateCommand(aliasCmdLine.c_str());
             SmallShell::getInstance().addAlias(alias, cmd);
+            delete tmp;
         }
     }
 }
@@ -506,7 +503,7 @@ void UnSetEnvCommand::execute(){
     std::string envVar;
     //Get environment variables
     while(getline(ss, envVar, '\0')){
-        int pos = envVar.find('=');
+        size_t pos = envVar.find('=');
         if (pos != string::npos){
             envVars.push_back(envVar.substr(0, pos));
         }
@@ -551,6 +548,8 @@ void UnAliasCommand::execute(){
     }
     return;
 }
+
+WhoAmICommand::WhoAmICommand(const char* cmd_line) : Command(cmd_line){}
 
 void WhoAmICommand::execute(){
     uid_t uid = geteuid();
@@ -606,6 +605,19 @@ void JobsList::JobEntry::printJobEntry(){
 JobsList::JobsList(){
     this->jobs_list = new std::list<JobEntry>();
     numOfJobs = 0;
+}
+
+JobsList::~JobsList() {
+    if (this->jobs_list != nullptr) {
+        for (auto& entry : *(this->jobs_list)) {
+            if (entry.job_command != nullptr) {
+                delete entry.job_command;
+                entry.job_command = nullptr;
+            }
+        }
+        delete this->jobs_list;
+        this->jobs_list = nullptr;
+    }
 }
 
 void JobsList::addJob(Command *cmd, pid_t processID, bool isStopped){
@@ -754,11 +766,6 @@ void ForegroundCommand::execute(){
     JobsList::JobEntry* job = nullptr;
     JobsList* jobs = SmallShell::getInstance().getJobsListPointer();
 
-    if(this->numOfArguments > 1){
-        std::cerr << "smash error: fg: invalid arguments" <<endl;
-        return;
-    }
-
     if(arguments == nullptr || arguments[2] != nullptr){
         std::cerr << "smash error: fg: invalid arguments" <<endl;
         return;
@@ -821,10 +828,6 @@ void ForegroundCommand::execute(){
 KillCommand::KillCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
 
 void KillCommand::execute() {
-    if(this->numOfArguments > 1){
-        std::cerr << "smash error: fg: invalid arguments" <<endl;
-        return;
-    }
 
     if (arguments[1] == nullptr || arguments[2] == nullptr || arguments[3] != nullptr) {
         std::cerr << "smash error: kill: invalid arguments" << std::endl;
@@ -878,10 +881,10 @@ QuitCommand::QuitCommand(const char* cmd_line, JobsList* jobs): BuiltInCommand(c
 
 void QuitCommand::execute(){
     if (this->numOfArguments > 1){
-        for(int i = 1; i < this->numOfArguments; i++){
-            if (string(this->arguments[i]) == "kill"){
-                this->jobs->killAllJobs();
-            }
+        if (string(this->arguments[1]) == "kill"){
+            this->jobs->removeFinishedJobs();
+            std::cout << "smash: sending SIGKILL signal to " << this->jobs->jobs_list->size() << " jobs:" << std::endl;
+            this->jobs->killAllJobs();
         }
     }
     SmallShell::getInstance().setIsActive(false);
@@ -1205,8 +1208,6 @@ void TimeoutCommand::execute(){
 
 
 SmallShell::SmallShell() {
-    this->promptMessage = new char[COMMAND_MAX_LENGTH];
-    strcpy(this->promptMessage, "smash");
     this->jobs = new JobsList();
     this->timed_commands = new std::list<TimeoutCommand>();
 }
@@ -1214,7 +1215,6 @@ SmallShell::SmallShell() {
 SmallShell::~SmallShell() {
     // TODO: add your implementation
     delete this->OLDPWD;
-    delete this->promptMessage;
     delete this->jobs;
     delete this->timed_commands;
 }
@@ -1344,11 +1344,11 @@ void SmallShell::setIsActive(bool isActive){
 }
 
 std::string SmallShell::getPromptMessage(){
-    return std::string(this->promptMessage);
+    return this->prompt;
 }
 
-void SmallShell::setPromptMessage(char* newPrompt){
-    this->promptMessage = newPrompt;
+void SmallShell::setPromptMessage(std::string newPrompt){
+    this->prompt = newPrompt;
 }
 
 std::vector<std::pair<std::string, std::string>>* SmallShell::getExistingAliases(){

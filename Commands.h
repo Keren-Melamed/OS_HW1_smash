@@ -156,15 +156,6 @@ public:
     void execute() override;
 };
 
-class QuitCommand : public BuiltInCommand {
-private:
-    JobsList* jobs;
-public:
-    QuitCommand(const char *cmd_line, JobsList *jobs);
-    virtual ~QuitCommand() {}
-    void execute() override;
-};
-
 class JobsList {
 public:
     class JobEntry {
@@ -213,6 +204,15 @@ private:
 public:
     JobsCommand(const char *cmd_line);
     virtual ~JobsCommand() {}
+    void execute() override;
+};
+
+class QuitCommand : public BuiltInCommand {
+private:
+    JobsList* jobs;
+public:
+    QuitCommand(const char *cmd_line, JobsList *jobs);
+    virtual ~QuitCommand() {}
     void execute() override;
 };
 
@@ -307,7 +307,6 @@ private:
     std::vector<std::pair<std::string, std::string>> aliases;
     bool isActive = true;
     char* OLDPWD = nullptr;
-    char* promptMessage;
     int foregroundPID = 0;
     SmallShell();
 
@@ -334,7 +333,7 @@ public:
     char** oldPwdPointer();
     std::vector<std::pair<std::string, std::string>>* getExistingAliases();
     std::string getPromptMessage();
-    void setPromptMessage(char* newPrompt);
+    void setPromptMessage(std::string newPrompt);
 
     void setCurrentForegroundPID(int pid);
     int getCurrentForegroundPID();
