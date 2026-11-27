@@ -714,7 +714,7 @@ void JobsList::killAllJobs(){
             perror("smash error: kill failed");
             return;
         }
-        std::cout << entry.pid << ":" << entry.job_command->printableCommand() << endl;
+        std::cout << entry.pid << ": " << entry.job_command->printableCommand() << endl;
     }
     return;
 
