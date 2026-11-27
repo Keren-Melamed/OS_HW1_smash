@@ -432,20 +432,20 @@ void JobsCommand::execute(){
     this->jobs->printJobsList();
 }
 
-QuitCommand::QuitCommand(const char* cmd_line, JobsList* jobs): BuiltInCommand(cmd_line){
-    this->jobs = jobs;
-}
+// QuitCommand::QuitCommand(const char* cmd_line, JobsList* jobs): BuiltInCommand(cmd_line){
+//     this->jobs = jobs;
+// }
 
-void QuitCommand::execute(){
-    if (this->numOfArguments > 1){
-        for(int i = 1; i < this->numOfArguments; i++){
-            if (string(this->arguments[i]) == "kill"){
-                this->jobs->killAllJobs();
-            }
-        }
-    }
-    SmallShell::getInstance().setIsActive(false);
-}
+// void QuitCommand::execute(){
+//     if (this->numOfArguments > 1){
+//         for(int i = 1; i < this->numOfArguments; i++){
+//             if (string(this->arguments[i]) == "kill"){
+//                 this->jobs->killAllJobs();
+//             }
+//         }
+//     }
+//     SmallShell::getInstance().setIsActive(false);
+// }
 
 AliasCommand::AliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
 
@@ -491,9 +491,9 @@ void UnSetEnvCommand::execute(){
     }
     string content;
     char buffer[4096];
-    size_t len = 0;
+    ssize_t len = 0;
     while((len = read(fd, buffer, sizeof(buffer))) > 0){
-        content.append(buffer, sizeof(buffer));
+        content.append(buffer, len);
     }
     if (len == -1){
         perror("smash error: read failed");
@@ -561,7 +561,7 @@ void WhoAmICommand::execute(){
     }
     string content;
     char buffer[4096];
-    size_t sizeRead = 0;
+    ssize_t sizeRead = 0;
     while((sizeRead = read(fd, buffer, sizeof(buffer))) > 0){
         content.append(buffer, sizeRead);
     }
@@ -600,7 +600,7 @@ void JobsList::JobEntry::printJobEntry(){
 
     string cmd = this->job_command->printableCommand();
 
-    std::cout<< "[" << this->jobID <<"]" << cmd << endl;
+    std::cout<< "[" << this->jobID <<"] " << cmd << endl;
 }
 
 JobsList::JobsList(){
@@ -1207,7 +1207,6 @@ void TimeoutCommand::execute(){
 SmallShell::SmallShell() {
     this->promptMessage = new char[COMMAND_MAX_LENGTH];
     strcpy(this->promptMessage, "smash");
-    this->existing_aliases = new std::list<std::pair<std::string, std::string>>();
     this->jobs = new JobsList();
     this->timed_commands = new std::list<TimeoutCommand>();
 }
@@ -1216,7 +1215,6 @@ SmallShell::~SmallShell() {
     // TODO: add your implementation
     delete this->OLDPWD;
     delete this->promptMessage;
-    delete this->existing_aliases;
     delete this->jobs;
     delete this->timed_commands;
 }
@@ -1234,7 +1232,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
     string expanded_cmd_str ="";
 
-    if (existing_aliases != nullptr && !existing_aliases->empty() && firstWord.compare("alias") != 0) {
+    if (!this->aliases.empty() && firstWord.compare("alias") != 0) {
         if(isAlias(firstWord)){
             string alias_value = getAliasCmdByName(firstWord);
             string rest_of_line = "";
@@ -1353,8 +1351,8 @@ void SmallShell::setPromptMessage(char* newPrompt){
     this->promptMessage = newPrompt;
 }
 
-std::list<std::pair<std::string, std::string>>* SmallShell::getExistingAliases(){
-    return this->existing_aliases;
+std::vector<std::pair<std::string, std::string>>* SmallShell::getExistingAliases(){
+    return &this->aliases;
 }
 
 JobsList* SmallShell::getJobsListPointer(){
@@ -1374,7 +1372,7 @@ char** SmallShell::oldPwdPointer() {
 }
 
 void SmallShell::printAliases(){
-    list<pair<string, string>>* aliases = SmallShell::getInstance().getExistingAliases();
+    vector<pair<string, string>>* aliases = SmallShell::getInstance().getExistingAliases();
 
     if(aliases == nullptr){
         return;
@@ -1388,11 +1386,11 @@ void SmallShell::printAliases(){
 
 
 bool SmallShell::isAlias(std::string name){
-    if(this->existing_aliases == nullptr || this->existing_aliases->empty()){
+    if(aliases.empty()){
         return false;
     }
 
-    for(const auto& pair :*this->existing_aliases){
+    for(const auto& pair :this->aliases){
         if(name == pair.first){
             return true;
         }
@@ -1401,15 +1399,15 @@ bool SmallShell::isAlias(std::string name){
 }
 
 void SmallShell::removeAlias(const std::string& key_to_remove) {
-    if (existing_aliases == nullptr || existing_aliases->empty()) {
+    if (this->aliases.empty()) {
         return;
     }
 
-    auto it = existing_aliases->begin();
+    auto it = this->aliases.begin();
 
-    while (it != existing_aliases->end()) {
+    while (it != this->aliases.end()) {
         if (it->first == key_to_remove) {
-            it = existing_aliases->erase(it);
+            it = this->aliases.erase(it);
             break;
         }
         else {
@@ -1419,11 +1417,11 @@ void SmallShell::removeAlias(const std::string& key_to_remove) {
 }
 
 string SmallShell::getAliasCmdByName(string name){
-    if (existing_aliases == nullptr || existing_aliases->empty()) {
+    if (this->aliases.empty()) {
         return "";
     }
 
-    for(auto i = existing_aliases->begin(); i != existing_aliases->end(); ++i){
+    for(auto i = this->aliases.begin(); i != this->aliases.end(); ++i){
         if(i->first.compare(name) == 0){
             return i->second;
         }
@@ -1433,7 +1431,7 @@ string SmallShell::getAliasCmdByName(string name){
 }
 
 void SmallShell::addAlias(std::string alias, Command* cmd){
-    this->existing_aliases->emplace_back(make_pair(alias, cmd->getCmdLine()));
+    this->aliases.push_back(make_pair(alias, cmd->getCmdLine()));
 }
 
 void SmallShell::addTimedCommand(TimeoutCommand command) {

@@ -304,7 +304,7 @@ class SmallShell {
 private:
     // TODO: Add your data members
     std::string prompt = "smash";
-    //std::vector<std::pair<std::string, Command*>> aliases;
+    std::vector<std::pair<std::string, std::string>> aliases;
     bool isActive = true;
     char* OLDPWD = nullptr;
     char* promptMessage;
@@ -312,7 +312,7 @@ private:
     SmallShell();
 
 public:
-    std::list<std::pair<std::string, std::string>>* existing_aliases; //aliases are the keys
+    // std::list<std::pair<std::string, std::string>>* existing_aliases; //aliases are the keys
     JobsList* jobs; //HERE
     std::list<TimeoutCommand>* timed_commands;
     TimeoutCommand curr_timeout;
@@ -332,7 +332,7 @@ public:
 
     void executeCommand(const char *cmd_line);
     char** oldPwdPointer();
-    std::list<std::pair<std::string, std::string>>* getExistingAliases();
+    std::vector<std::pair<std::string, std::string>>* getExistingAliases();
     std::string getPromptMessage();
     void setPromptMessage(char* newPrompt);
 
