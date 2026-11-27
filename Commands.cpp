@@ -104,6 +104,7 @@ void _removeBackgroundSign(char *cmd_line) {
 
 Command::Command(const char* cmd_line) {
     this->cmdLine = strdup(cmd_line);
+    this->originalCmdLine = strdup(SmallShell::getInstance().getOrigCmdLine());
     char* cmdLineCopy = strdup(cmd_line);
 
     this->arguments = (char**)malloc((COMMAND_MAX_ARGS + 1) * sizeof(char*));
@@ -367,7 +368,7 @@ bool Command::getTimeout(){
 }
 
 std::string Command::printableCommand() {
-    return std::string(this->cmdLine);
+    return std::string(this->originalCmdLine);
 }
 
 EmptyCommand::EmptyCommand(const char *cmd_line) : Command(cmd_line) {}
@@ -1230,10 +1231,12 @@ SmallShell::~SmallShell() {
 * Creates and returns a pointer to Command class which matches the given command line (cmd_line)
 */
 Command *SmallShell::CreateCommand(const char *cmd_line) {
+    
+    this->currOrigCmdLIne = strdup(cmd_line);
     string cmd_s = _trim(string(cmd_line));
     string firstWord = cmd_s.substr(0, cmd_s.find_first_of(WHITESPACE));
 
-    if (firstWord.compare("alias") == 0 || firstWord.compare("alias&") == 0) {
+    if ((firstWord.compare("alias") == 0 || firstWord.compare("alias&") == 0) && cmd_s.find('=') != std::string::npos) {
         return new AliasCommand(cmd_line);
     }
     string expanded_cmd_str ="";
@@ -1437,6 +1440,10 @@ string SmallShell::getAliasCmdByName(string name){
 
     }
     return "";
+}
+
+const char* SmallShell::getOrigCmdLine(){
+    return this->currOrigCmdLIne;
 }
 
 void SmallShell::addAlias(std::string alias, Command* cmd){

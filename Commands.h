@@ -30,6 +30,7 @@ class Command {
 protected:
     // TODO: Add your data members
     const char* cmdLine;
+    const char* originalCmdLine;
     char** arguments;
     int numOfArguments;
     const std::list<std::string>* reserved_commands;
@@ -45,6 +46,8 @@ public:
     virtual void execute() = 0;
 
     virtual pid_t getSmashPid() const;
+
+    // virtual void setOriginalCmdLine(char* orig);
 
     std::string printableCommand();
 
@@ -305,6 +308,7 @@ class SmallShell {
 private:
     // TODO: Add your data members
     std::string prompt = "smash";
+    const char* currOrigCmdLIne;
     std::vector<std::pair<std::string, std::string>> aliases;
     bool isActive = true;
     char* OLDPWD = nullptr;
@@ -342,6 +346,7 @@ public:
     bool isAlias(std::string name);
     void removeAlias(const std::string& key_to_remove);
     std::string getAliasCmdByName(std::string name);
+    const char* getOrigCmdLine();
 
     // TODO: add extra methods as needed
 
