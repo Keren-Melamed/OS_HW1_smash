@@ -8,7 +8,7 @@
 #include<regex>
 #include <unordered_map>
 #include <utility> 
-#include <pthread.h>
+#include <list>
 #include <climits>
 
 #define COMMAND_MAX_LENGTH (200)
@@ -16,6 +16,7 @@
 
 class Command {
 protected:
+    // TODO: Add your data members
     const char* cmdLine;
     char** arguments;
     int numOfArguments;
@@ -50,7 +51,7 @@ public:
 
 class BuiltInCommand : public Command {
 public:
-    BuiltInCommand(const char *cmd_line);
+    BuiltInCommand(const char *cmd_line) : Command(cmd_line) {};
 
     virtual ~BuiltInCommand() {
     }
@@ -65,49 +66,60 @@ public:
     void execute() override;
 };
 
-class JobsList {
+class EmptyCommand : public Command {
 public:
-    class JobEntry {
-        public:
-            int jobID;
-            Command* job_command;
-            pid_t pid;
-            bool isStopped;
+    EmptyCommand(const char *cmd_line);
 
-            JobEntry(int jobID, Command *job_command, pid_t pid);
-            virtual ~JobEntry(){}
-            void printJobEntry();
-    };
+    virtual ~EmptyCommand()=default;
 
-    std::list<JobEntry>* jobs_list;
-    int numOfJobs;
-
-public:
-
-    JobsList();
-
-    ~JobsList(){}
-
-    void addJob(Command *cmd, pid_t processID, bool isStopped = false);//done
-
-    void printJobsList();//done
-
-    void killAllJobs();
-
-    void removeFinishedJobs();
-
-    JobEntry *getJobById(int jobId); //done
-
-    void removeJobById(int jobId); //done
-
-    JobEntry *getLastJob(); //done
-
-    JobEntry *getLastStoppedJob(int *jobId);
-
-    // TODO: Add extra methods or modify existing ones as needed
+    void execute() override;
 };
 
+// class JobsList {
+// public:
+//     class JobEntry {
+//         public:
+//             int jobID;
+//             Command* job_command;
+//             pid_t pid;
+//             bool isStopped;
+
+//             JobEntry(int jobID, Command *job_command, pid_t pid);
+//             virtual ~JobEntry(){}
+//             void printJobEntry();
+//     };
+
+//     std::list<JobEntry>* jobs_list;
+//     int numOfJobs;
+
+// public:
+
+//     JobsList();
+
+//     ~JobsList(){}
+
+//     void addJob(Command *cmd, pid_t processID, bool isStopped = false);//done
+
+//     void printJobsList();//done
+
+//     void killAllJobs();
+
+//     void removeFinishedJobs();
+
+//     JobEntry *getJobById(int jobId); //done
+
+//     void removeJobById(int jobId); //done
+
+//     JobEntry *getLastJob(); //done
+
+//     JobEntry *getLastStoppedJob(int *jobId);
+
+//     // TODO: Add extra methods or modify existing ones as needed
+// };
+
 class ExternalCommand : public Command {
+private:
+    bool isBackground;
 public:
     bool background;
     
@@ -121,12 +133,14 @@ public:
 };
 
 class PipeCommand : public Command {
-    // TODO: Add your data members
+private:
+    Command* firstCmd;
+    Command* secondCmd;
+    bool isStdErr = false;
 public:
     PipeCommand(const char *cmd_line);
 
-    virtual ~PipeCommand() {
-    }
+    virtual ~PipeCommand();
 
     void execute() override;
 };
@@ -162,33 +176,26 @@ public:
 };
 
 class ChangePromptCommand : public BuiltInCommand{
+public:
     ChangePromptCommand(const char* cmd_line);
-
-    virtual ~ChangePromptCommand(){
-
-    }
+    virtual ~ChangePromptCommand(){}
     void execute() override;
 };
 
 class ChangeDirCommand : public BuiltInCommand {
-public:
+private:
     char** previousPWD;
     // TODO: Add your data members public:
+public:
     ChangeDirCommand(const char *cmd_line, char **plastPwd);
-
-    virtual ~ChangeDirCommand() {
-    }
-
+    virtual ~ChangeDirCommand() {}
     void execute() override;
 };
 
 class GetCurrDirCommand : public BuiltInCommand {
 public:
     GetCurrDirCommand(const char *cmd_line);
-
-    virtual ~GetCurrDirCommand() {
-    }
-
+    virtual ~GetCurrDirCommand() {}
     void execute() override;
 };
 
@@ -211,48 +218,91 @@ public:
     void execute() override;
 };
 
-class JobsCommand : public BuiltInCommand {
-    // TODO: Add your data members
+class JobsList {
 public:
-    JobsCommand(const char *cmd_line);
+    class JobEntry {
+        // TODO: Add your data members
+        public:
+            int jobID;
+            Command* job_command;
+            pid_t pid;
+            bool isStopped;
 
-    virtual ~JobsCommand() {
-    }
+            JobEntry(int jobID, Command *job_command, pid_t pid);
+            virtual ~JobEntry(){}
+            void printJobEntry();
+    };
 
+    // TODO: Add your data members
+    std::list<JobEntry>* jobs_list;
+    int numOfJobs;
+public:
+    JobsList();
+
+    ~JobsList();
+
+    void addJob(Command *cmd, pid_t processID, bool isStopped = false);//done
+
+    void printJobsList();
+
+    void killAllJobs();
+
+    void removeFinishedJobs();
+
+    JobEntry *getJobById(int jobId);
+
+    void removeJobById(int jobId);
+
+    JobEntry *getLastJob();
+
+    JobEntry *getLastStoppedJob(int *jobId);
+
+    // TODO: Add extra methods or modify exisitng ones as needed
+};
+
+
+class QuitCommand : public BuiltInCommand {
+    // TODO: Add your data members public:
+private:
+    JobsList* jobs;
+public:
+    QuitCommand(const char *cmd_line, JobsList *jobs);
+    virtual ~QuitCommand() {}
+    void execute() override;
+};
+
+class JobsCommand : public BuiltInCommand {
+private:
+    JobsList* jobs;
+public:
+    JobsCommand(const char *cmd_line, JobsList *jobs);
+    virtual ~JobsCommand() {}
     void execute() override;
 };
 
 class KillCommand : public BuiltInCommand {
-
+    // TODO: Add your data members
 public:
-
-    KillCommand(const char *cmd_line);
-
-    virtual ~KillCommand() {
-    }
-
+    KillCommand(const char *cmd_line, JobsList *jobs);
+    virtual ~KillCommand() {}
     void execute() override;
 };
 
 class ForegroundCommand : public BuiltInCommand {
     // TODO: Add your data members
 public:
-
     ForegroundCommand(const char *cmd_line);
-
-    virtual ~ForegroundCommand(){}
-
+    virtual ~ForegroundCommand() {}
     void execute() override;
 };
 
 class AliasCommand : public BuiltInCommand {
-public:
+private:
     std::string aliasName;
     std::string aliasCmd;
+public:
     AliasCommand(const char *cmd_line);
-
     virtual ~AliasCommand(){}
-
     void execute() override;
     void printExistingAliases();
     bool nameReservedOrExists();
@@ -263,19 +313,14 @@ public:
 class UnAliasCommand : public BuiltInCommand {
 public:
     UnAliasCommand(const char *cmd_line);
-
     virtual ~UnAliasCommand(){}
-    
     void execute() override;
 };
 
 class UnSetEnvCommand : public BuiltInCommand {
 public:
     UnSetEnvCommand(const char *cmd_line);
-
-    virtual ~UnSetEnvCommand() {
-    }
-
+    virtual ~UnSetEnvCommand() {}
     void execute() override;
 };
 
@@ -322,13 +367,13 @@ public:
 class SmallShell {
 private:
     // TODO: Add your data members
-    //JobsList jobs; - theres a linked list of jobs under public
-    //std::vector<pair<std::string, Command*>> aliases;
-    char* promptMessage;
-    char* OLDPWD = nullptr;
-    int foregroundPID;
+    std::string prompt = "smash";
+    JobsList jobs;
+    std::vector<std::pair<std::string, Command*>> aliases;
     bool isActive = true;
-
+    char* OLDPWD = nullptr;
+    char* promptMessage;
+    int foregroundPID = 0;
     SmallShell();
 
 public:

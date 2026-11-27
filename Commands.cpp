@@ -1,4 +1,5 @@
 #include <unistd.h>
+#include <fcntl.h>
 #include <string.h>
 #include <iostream>
 #include <vector>
@@ -14,6 +15,8 @@
 #include <typeinfo>
 #include <string>
 #include <cstring>
+#include <pwd.h>
+#include <algorithm>
 #include "Commands.h"
 
 //I added this to use PATH_MAX
@@ -99,25 +102,175 @@ void _removeBackgroundSign(char *cmd_line) {
 
 // TODO: Add your implementation for classes in Commands.h 
 
-Command::~Command() noexcept {}
-
-//The constructor saves the cmdline, and also saves the arguments and the number of the arguments.
-Command::Command(const char *cmd_line) : cmdLine(cmd_line), arguments(new char*[COMMAND_MAX_ARGS]) {
-    this->numOfArguments = _parseCommandLine(cmd_line, this->arguments);
+Command::Command(const char* cmd_line){
+    this->cmdLine = strdup(cmd_line);
+    char * cmdLineCopy = strdup(cmd_line);
+    // remove '&' if it exists. still stays on cmdLine.
+    _removeBackgroundSign(cmdLineCopy);
+    this->arguments = (char**)malloc((COMMAND_MAX_ARGS + 1) * sizeof(char*));
+    this->numOfArguments = _parseCommandLine(cmdLineCopy, this->arguments);
+    free(cmdLineCopy);
 }
 
-string Command::printableCommand(){
-    string ret;
-    for(int i =0; i < numOfArguments; i++){
-        ret += " ";
-        ret += arguments[i];
+Command::~Command(){
+    for (int i = 0; i < this->numOfArguments; i++){
+        free(this->arguments[i]);
     }
-    return ret;
+    free(this->arguments);
+    // free(this->cmdLine);
 }
 
 pid_t Command::getSmashPid() const {
     //getpid is always successful
     return getpid();
+}
+
+const char* Command::getCmdLine(){
+    return this->cmdLine;
+}
+
+PipeCommand::PipeCommand(const char* cmd_line) : Command(cmd_line){
+    int pipePos = string(cmd_line).find("|");
+    string firstCmdLine = string(cmd_line).substr(0, pipePos);
+    int secondCmdLinePos = pipePos + 1;
+    if (cmd_line[pipePos + 1] == '&'){
+        this->isStdErr = true;
+        secondCmdLinePos += 1;
+    }
+    string secondCmdLine = string(cmd_line).substr(secondCmdLinePos);
+    this->firstCmd = SmallShell::getInstance().CreateCommand(firstCmdLine.c_str());
+    this->secondCmd = SmallShell::getInstance().CreateCommand(secondCmdLine.c_str());
+}
+
+PipeCommand::~PipeCommand(){
+    delete this->firstCmd;
+    delete this->secondCmd;
+}
+
+void PipeCommand::execute(){
+    int cmdPipe[2];
+    if (pipe(cmdPipe) == -1){
+        perror("smash error: pipe failed");
+        return;
+    }
+    pid_t pid1 = fork();
+    if (pid1 < 0){
+        perror("smash error: fork failed");
+        close(cmdPipe[0]);
+        close(cmdPipe[1]);
+        return;
+    }
+    if (pid1 == 0){ //First child reads (second command)
+        setpgrp();
+        close(cmdPipe[1]);
+        if(dup2(cmdPipe[0], 0) == -1){
+            perror("smash error: dup2 failed");
+            exit(1);
+        }
+        close(cmdPipe[0]);
+        //maybe execvp here?
+        this->secondCmd->execute();
+        exit(0);
+    }
+    else {
+        pid_t pid2 = fork();
+        if (pid2 < 0) {
+            perror("smash error: fork failed");
+            close(cmdPipe[0]);
+            close(cmdPipe[1]);
+            return;
+        }
+        if (pid2 == 0){ //Second child writes
+            setpgrp();
+            close(cmdPipe[0]);
+            int writeFd = this->isStdErr ? 2 : 1;
+            if(dup2(cmdPipe[1], writeFd) == -1){
+                perror("smash error: dup2 failed");
+                close(cmdPipe[1]);
+                exit(1);
+            }
+            close(cmdPipe[1]);
+            this->firstCmd->execute();
+            exit(0);
+        }
+        else{
+            close(cmdPipe[0]);
+            close(cmdPipe[1]);
+            if(waitpid(pid2, NULL, 0) == -1){
+                perror("smash error: waitpid failed");
+                return;
+            }
+            if(waitpid(pid1, NULL, 0) == -1){
+                perror("smash error: waitpid failed");
+                return;
+            }
+        }
+    }
+}
+
+ExternalCommand::ExternalCommand(const char* cmd_line) : Command(cmd_line){
+    this->isBackground = _isBackgroundComamnd(this->cmdLine);
+}
+
+void ExternalCommand::execute(){
+    int pos_wildcard1 = string(this->cmdLine).find('*');
+    int pos_wildcard2 = string(this->cmdLine).find('?');
+    pid_t pid = fork();
+    if (pid < 0){
+        perror("smash error: fork failed");
+        return;
+    }
+    if (pid == 0){
+        setpgrp();
+        if (pos_wildcard1 == string::npos && pos_wildcard2 == string::npos){
+            execvp(this->arguments[0], this->arguments);
+            perror("smash error: execvp failed");
+            exit(1);
+        }
+        else{
+            char* cmdLineCopy = strdup(this->cmdLine);
+            _removeBackgroundSign(cmdLineCopy);
+            execl("/bin/bash", "bash", "-c", cmdLineCopy, (char*)nullptr);
+            perror("smash error: execl failed");
+            exit(1);
+        }
+    }
+    else{
+        if (!this->isBackground){
+            SmallShell::getInstance().setCurrentForegroundPID(pid);
+            if(waitpid(pid, NULL, 0) == -1){
+                perror("smash error: waitpid failed");
+                return;
+            }
+            SmallShell::getInstance().setCurrentForegroundPID(0);
+        }
+        else{
+            SmallShell::getInstance().getJobsListPointer()->addJob(this, pid);
+        }
+    }
+}
+
+const char* Command::getCmdLine(){
+    return this->cmdLine;
+}
+
+int Command::isNumber(string arg){
+    bool isNumber = !arg.empty(); 
+
+    for (char c : arg) {
+        if (!std::isdigit(c)) {
+            isNumber = false;
+            break;
+        }
+    }
+
+    if (isNumber) {
+        return std::stoi(arg);
+    }
+
+    else{
+        return -1;
+    }
 }
 
 const char* Command::getCmdLine(){
@@ -256,10 +409,27 @@ void ChangeDirCommand::execute() {
     }
 }
 
-JobsCommand::JobsCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
+JobsCommand::JobsCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line){
+    this->jobs = jobs;
+}
 
 void JobsCommand::execute(){
-    
+    this->jobs->printJobsList();
+}
+
+QuitCommand::QuitCommand(const char* cmd_line, JobsList* jobs): BuiltInCommand(cmd_line){
+    this->jobs = jobs;
+}
+
+void QuitCommand::execute(){
+    if (this->numOfArguments > 1){
+        for(int i = 1; i < this->numOfArguments; i++){
+            if (string(this->arguments[i]) == "kill"){
+                this->jobs->killAllJobs();
+            }
+        }
+    }
+    SmallShell::getInstance().setIsActive(false);
 }
 
 AliasCommand::AliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
@@ -271,18 +441,20 @@ void AliasCommand::execute(){
     else{
         std::regex arg_pattern("^alias [a-zA-Z0-9_]+='[^']*'$");
         if (!std::regex_match(this->cmdLine, arg_pattern)){ //check is in correct format
-            std::cout << "smash error: alias: invalid alias format";
+            std::cerr << "smash error: alias: invalid alias format" << endl;
             return;
         }
         int pos = std::string(this->arguments[1]).find('=');
         std::string alias = std::string(this->arguments[1]).substr(0, pos);
         if(dynamic_cast<ExternalCommand*>(SmallShell::getInstance().CreateCommand(alias.c_str())) == nullptr){ //check isn't builtin
-            std::cout << "smash error: alias: " << alias << " already exists or is a reserved command ";
+            std::cerr << "smash error: alias: " << alias << " already exists or is a reserved command" << endl;
             return;
         } 
         else{
-            std::string cmdLine = std::string(this->arguments[1]).substr(pos + 1);
-            Command* cmd = SmallShell::getInstance().CreateCommand(cmdLine.c_str());
+            pos = std::string(this->cmdLine).find('=');
+            std::string aliasCmdLine = std::string(this->cmdLine).substr(pos + 1);
+            aliasCmdLine.erase(std::remove(aliasCmdLine.begin(), aliasCmdLine.end(), '\''), aliasCmdLine.end());
+            Command* cmd = SmallShell::getInstance().CreateCommand(aliasCmdLine.c_str());
             SmallShell::getInstance().addAlias(alias, cmd);
         }
     }
@@ -292,27 +464,41 @@ UnSetEnvCommand::UnSetEnvCommand(const char *cmd_line) : BuiltInCommand(cmd_line
 
 void UnSetEnvCommand::execute(){
     if (this->numOfArguments == 1){
-        std::cout << "smash error: unsetenv: not enough arguments" << std::endl;
+        cerr << "smash error: unsetenv: not enough arguments" << std::endl;
         return;
     }
     std::string smashPid = std::to_string(this->getSmashPid());
     std::string envPath = "/proc/" + smashPid + "/environ";
-    FILE *fptr = fopen(envPath.c_str(), "r");
-    char buffer[256];
-    //Env vars are null seperated, so this reads the whole file
-    fgets(buffer, sizeof(buffer), fptr);
-    fclose(fptr);
+    int fd = open(envPath.c_str(), O_RDONLY);
+    if (fd == -1){
+        perror("smash error: open failed");
+        return;
+    }
+    string content;
+    char buffer[4096];
+    size_t len = 0;
+    while((len = read(fd, buffer, sizeof(buffer))) > 0){
+        content.append(buffer, sizeof(buffer));
+    }
+    if (len == -1){
+        perror("smash error: read failed");
+        close(fd);
+        return;
+    }
+    close(fd);
     std::vector<std::string> envVars;
-    std::stringstream ss(buffer);
+    istringstream ss(content);
     std::string envVar;
     //Get environment variables
-    while(std::getline(ss, envVar, '\0')){
+    while(getline(ss, envVar, '\0')){
         int pos = envVar.find('=');
-        envVars.push_back(envVar.substr(0, pos));
+        if (pos != string::npos){
+            envVars.push_back(envVar.substr(0, pos));
+        }
     }
     for(int i = 1; i < this->numOfArguments; i++){
         if(std::find(envVars.begin(), envVars.end(), this->arguments[i]) == envVars.end()){
-            std::cout << "smash error: unsetenv:" << this->arguments[i] << "does not exist" << std::endl;
+            std::cerr << "smash error: unsetenv: " << this->arguments[i] << " does not exist" << std::endl;
             return;
         }
         int varLen = strlen(this->arguments[i]);
@@ -327,6 +513,13 @@ void UnSetEnvCommand::execute(){
     }
 }
 
+AliasCommand::AliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line){
+}
+
+bool AliasCommand::nameReservedOrExists(){
+}
+
+
 UnAliasCommand::UnAliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
 
 void UnAliasCommand::execute(){
@@ -335,7 +528,7 @@ void UnAliasCommand::execute(){
         std::cerr << "smash error: unalias: not enough arguments" << std::endl;
         return;
     }
-    list<pair<string, string>>*  aliases = SmallShell::getInstance().getExistingAliases();
+    vector<pair<string, string>>*  aliases = SmallShell::getInstance().getExistingAliases();
 
     if(aliases == nullptr || aliases->empty()){
         return;
@@ -354,6 +547,41 @@ void UnAliasCommand::execute(){
         }
     }
     return;
+}
+
+void WhoAmICommand::execute(){
+    uid_t uid = geteuid();
+    int fd = open("/etc/passwd", O_RDONLY);
+    if (fd == -1){
+        perror("smash error: open failed");
+        return;
+    }
+    string content;
+    char buffer[4096];
+    size_t sizeRead = 0;
+    while((sizeRead = read(fd, buffer, sizeof(buffer))) > 0){
+        content.append(buffer, sizeRead);
+    }
+    if (sizeRead == -1){
+        perror("smash error: read failed");
+        close(fd);
+        return;
+    }
+    close(fd);
+    istringstream file_stream(content);
+    string line;
+    while(getline(file_stream, line)){
+        istringstream lineStream(line);
+        string field;
+        vector<string> fields;
+        while (getline(lineStream, field, ':')){
+            fields.push_back(field);
+        }
+        if (fields.size() >= 6 && fields[2] == to_string(uid)){
+            cout << fields[0] << endl << fields[2] << endl << fields[3] << endl << fields[5] << endl;
+            return;
+        }
+    }
 }
 
 JobsList::JobEntry::JobEntry(int jobID, Command *job_command, pid_t pid){
@@ -581,7 +809,7 @@ void ForegroundCommand::execute(){
 
 }
 
-KillCommand::KillCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
+KillCommand::KillCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line){}
 
 void KillCommand::execute() {
     if (arguments[1] == nullptr || arguments[2] == nullptr || arguments[3] != nullptr) {
