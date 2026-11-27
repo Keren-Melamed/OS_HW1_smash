@@ -14,6 +14,18 @@
 #define COMMAND_MAX_LENGTH (200)
 #define COMMAND_MAX_ARGS (20)
 
+struct TimedJob{
+    std::string raw_cmd_line;
+    std::string inner_command;
+    pid_t pid=-1;
+    int duration=0;
+    time_t start_time =0;
+
+    int getRemainingTime() const{
+        return (duration +start_time)-time(nullptr);
+    }
+};
+
 class Command {
 protected:
     // TODO: Add your data members
@@ -104,18 +116,7 @@ public:
 
 class TimeoutCommand : public Command {
 public:
-    std::string raw_cmd_line;
-    std::string inner_command;
-    pid_t pid;
-    int duration;
-    int start_time;
-    //cmd_line from Command class
-
-
-    TimeoutCommand();
     TimeoutCommand(const char *cmd_line);
-
-    int getRemainingTime();
 
     virtual ~TimeoutCommand() {}
 
@@ -313,8 +314,8 @@ private:
 public:
     // std::list<std::pair<std::string, std::string>>* existing_aliases; //aliases are the keys
     JobsList* jobs; //HERE
-    std::list<TimeoutCommand>* timed_commands;
-    TimeoutCommand curr_timeout;
+    std::list<TimedJob>* timed_commands;
+    TimedJob curr_timeout;
 
     Command *CreateCommand(const char *cmd_line);
 
@@ -352,7 +353,7 @@ public:
 
     void setIsActive(bool isActive);
 
-    void addTimedCommand(TimeoutCommand command);
+    void addTimedCommand(TimedJob command);
     void RemoveTimedCommand(pid_t pid);
 
 };

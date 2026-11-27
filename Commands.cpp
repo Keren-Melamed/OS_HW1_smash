@@ -85,7 +85,7 @@ bool _isBackgroundComamnd(const char *cmd_line) {
 void _removeBackgroundSign(char *cmd_line) {
     const string str(cmd_line);
     // find last character other than spaces
-    unsigned int idx = str.find_last_not_of(WHITESPACE);
+    size_t idx = str.find_last_not_of(WHITESPACE);
     // if all characters are spaces then return
     if (idx == string::npos) {
         return;
@@ -102,13 +102,20 @@ void _removeBackgroundSign(char *cmd_line) {
 
 // TODO: Add your implementation for classes in Commands.h 
 
-Command::Command(const char* cmd_line){
+Command::Command(const char* cmd_line) {
     this->cmdLine = strdup(cmd_line);
-    char * cmdLineCopy = strdup(cmd_line);
-    // remove '&' if it exists. still stays on cmdLine.
-    _removeBackgroundSign(cmdLineCopy);
+    char* cmdLineCopy = strdup(cmd_line);
+
     this->arguments = (char**)malloc((COMMAND_MAX_ARGS + 1) * sizeof(char*));
-    this->numOfArguments = _parseCommandLine(cmdLineCopy, this->arguments);
+    this->arguments[0] = nullptr;
+
+    if (cmdLineCopy[0] != '\0') {
+        _removeBackgroundSign(cmdLineCopy);
+        this->numOfArguments = _parseCommandLine(cmdLineCopy, this->arguments);
+    } else {
+        this->numOfArguments = 0;
+    }
+
     free(cmdLineCopy);
 }
 
@@ -255,7 +262,7 @@ void ExternalCommand::execute(){
         }
     }
     else{
-        TimeoutCommand curr = SmallShell::getInstance().curr_timeout;
+        TimedJob curr = SmallShell::getInstance().curr_timeout;
         if (curr.inner_command != "") {
             curr.pid = pid;
             SmallShell::getInstance().addTimedCommand(curr);
@@ -468,6 +475,7 @@ void AliasCommand::execute(){
             Command* cmd = SmallShell::getInstance().CreateCommand(aliasCmdLine.c_str());
             SmallShell::getInstance().addAlias(alias, cmd);
             delete tmp;
+            delete cmd;
         }
     }
 }
@@ -1056,7 +1064,7 @@ void DiskUsageCommand::execute() {
         
         //Father. Add job to job list!
         } else {
-            TimeoutCommand curr = SmallShell::getInstance().curr_timeout;
+            TimedJob curr = SmallShell::getInstance().curr_timeout;
             if (curr.inner_command != "") {
                 curr.pid = sonPid;
                 SmallShell::getInstance().addTimedCommand(curr);
@@ -1150,18 +1158,9 @@ void RedirectionCommand::execute() {
     }
 }
 
-TimeoutCommand::TimeoutCommand() : Command(""), pid(-1), duration(0), start_time(0) {}
 
 TimeoutCommand::TimeoutCommand(const char *cmd_line) : Command(cmd_line){
-    
-    this->raw_cmd_line = _trim(std::string(cmd_line));
-    this->timeout=true;
-
-    this->start_time = time(nullptr);
-}
-
-int TimeoutCommand::getRemainingTime(){
-    return (this->duration+this->start_time)-time(nullptr);
+    this->timeout = true;
 }
 
 void TimeoutCommand::execute(){
@@ -1176,9 +1175,8 @@ void TimeoutCommand::execute(){
         return;
     }
 
-    this->duration=dur;
-
-    std::string s = _ltrim(std::string(this->raw_cmd_line)); // strip leading spaces before "timeout"
+    std::string raw = _trim(std::string(this->cmdLine)); // strip leading spaces before "timeout"
+    std::string s= raw;
 
     //Skip "timeout"
     size_t pos = s.find_first_of(WHITESPACE);
@@ -1187,29 +1185,33 @@ void TimeoutCommand::execute(){
     }
 
     //Skip <duration>
+    std::string inner_cmd;
     pos = s.find_first_of(WHITESPACE);
     if (pos != std::string::npos) {
-        this->inner_command = _ltrim(s.substr(pos)); // everything after <duration>, left-trimmed
+        inner_cmd = _ltrim(s.substr(pos)); // everything after <duration>, left-trimmed
     } 
-    else {
-        this->inner_command = "";
-    }
 
-    if (this->inner_command.empty() || this->inner_command == "&"){
+    if (inner_cmd.empty() || inner_cmd == "&"){
         std::cerr << "smash error: timeout: invalid arguments" << std::endl;
         return;
     }
 
-    TimeoutCommand prev_timeout = SmallShell::getInstance().curr_timeout;
-    SmallShell::getInstance().curr_timeout = *this;
-    SmallShell::getInstance().executeCommand(this->inner_command.c_str());
+    TimedJob job;
+    job.raw_cmd_line = raw;
+    job.inner_command = inner_cmd;
+    job.duration = dur;
+    job.start_time = time(nullptr);
+
+    TimedJob prev_timeout = SmallShell::getInstance().curr_timeout;
+    SmallShell::getInstance().curr_timeout =job;
+    SmallShell::getInstance().executeCommand(inner_cmd.c_str());
     SmallShell::getInstance().curr_timeout = prev_timeout;
 }
 
 
 SmallShell::SmallShell() {
     this->jobs = new JobsList();
-    this->timed_commands = new std::list<TimeoutCommand>();
+    this->timed_commands = new std::list<TimedJob>();
 }
 
 SmallShell::~SmallShell() {
@@ -1434,7 +1436,7 @@ void SmallShell::addAlias(std::string alias, Command* cmd){
     this->aliases.push_back(make_pair(alias, cmd->getCmdLine()));
 }
 
-void SmallShell::addTimedCommand(TimeoutCommand command) {
+void SmallShell::addTimedCommand(TimedJob command) {
     sigset_t mask, old_mask;
     sigemptyset(&mask);
     sigaddset(&mask, SIGALRM);
