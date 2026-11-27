@@ -211,7 +211,7 @@ class JobsCommand : public BuiltInCommand {
 private:
     JobsList* jobs;
 public:
-    JobsCommand(const char *cmd_line, JobsList *jobs);
+    JobsCommand(const char *cmd_line);
     virtual ~JobsCommand() {}
     void execute() override;
 };

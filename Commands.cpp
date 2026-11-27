@@ -253,31 +253,33 @@ void ExternalCommand::execute(){
                 Command* copy = new ExternalCommand(this->cmdLine);
                 jobs->addJob(copy, pid);
             }
-            else{
-                SmallShell::getInstance().setCurrentForegroundPID(pid);
+        }
+        else{
+            SmallShell::getInstance().setCurrentForegroundPID(pid);
 
-                int status;
-                if (waitpid(pid, &status, WUNTRACED) < 0) {
-                    perror("smash error: waitpid failed");
-                }
+            int status;
+            if (waitpid(pid, &status, WUNTRACED) < 0) {
+                perror("smash error: waitpid failed");
+                SmallShell::getInstance().setCurrentForegroundPID(0);
+                return;
+            }
 
-                if (WIFSTOPPED(status)) {
-                    if (jobs != nullptr) {
-                        Command* copy = new ExternalCommand(this->cmdLine);
-                        jobs->addJob(copy, pid);
+            if (WIFSTOPPED(status)) {
+                if (jobs != nullptr) {
+                    Command* copy = new ExternalCommand(this->cmdLine);
+                    jobs->addJob(copy, pid);
 
-                        int last_id = jobs->getLastJob()->jobID;
-                        JobsList::JobEntry* entry = jobs->getJobById(last_id);
-                        if (entry != nullptr) {
-                            entry->isStopped = true;
-                        }
+                    int last_id = jobs->getLastJob()->jobID;
+                    JobsList::JobEntry* entry = jobs->getJobById(last_id);
+                    if (entry != nullptr) {
+                        entry->isStopped = true;
                     }
                 }
-                else{
-                    SmallShell::getInstance().RemoveTimedCommand(pid);
-                }
-                SmallShell::getInstance().setCurrentForegroundPID(0);
             }
+            else{
+                SmallShell::getInstance().RemoveTimedCommand(pid);
+            }
+            SmallShell::getInstance().setCurrentForegroundPID(0);
         }
     }
 }
@@ -365,7 +367,10 @@ GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_
 
 void GetCurrDirCommand::execute(){
     char buffer[PATH_MAX];
-    getcwd(buffer, sizeof(buffer));
+    if(getcwd(buffer, sizeof(buffer))== nullptr){
+        perror("smash error: getcwd failed");
+        return;
+    };
     std::cout << buffer << std::endl;
 }
 
@@ -387,7 +392,7 @@ void ChangeDirCommand::execute() {
             return;
         }
         char* currentPathPointer = strdup(currentPath);
-        if (*arg == '-') {
+        if (strcmp(arg, "-") == 0) {
             //The previous directory exists (not null)
             if (*this->previousPWD) {
                 //Change directory to the previous directory
@@ -399,6 +404,7 @@ void ChangeDirCommand::execute() {
             } else {
                 //no previous PWD! ERROR!
                 std::cerr << "smash error: cd: OLDPWD not set" << std::endl;
+                return;
             }
         } else {
             //Change directory to the new given one
@@ -409,7 +415,7 @@ void ChangeDirCommand::execute() {
             }
         }
         //Set the previous directory as the directory we were in before executing
-        delete *this->previousPWD;
+        free(*this->previousPWD);
         *this->previousPWD = currentPathPointer;
     } else {
         //too many arguments (more than 1)
@@ -418,8 +424,8 @@ void ChangeDirCommand::execute() {
     }
 }
 
-JobsCommand::JobsCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line){
-    this->jobs = jobs;
+JobsCommand::JobsCommand(const char *cmd_line) : BuiltInCommand(cmd_line){
+    this->jobs = SmallShell::getInstance().getJobsListPointer();
 }
 
 void JobsCommand::execute(){
@@ -528,11 +534,6 @@ void UnAliasCommand::execute(){
 
     if(numOfArguments == 1){
         std::cerr << "smash error: unalias: not enough arguments" << std::endl;
-        return;
-    }
-    std::list<std::pair<std::string, std::string>>*  aliases = SmallShell::getInstance().getExistingAliases();
-
-    if(aliases == nullptr || aliases->empty()){
         return;
     }
 
@@ -753,8 +754,14 @@ void ForegroundCommand::execute(){
     JobsList::JobEntry* job = nullptr;
     JobsList* jobs = SmallShell::getInstance().getJobsListPointer();
 
+    if(this->numOfArguments > 1){
+        std::cerr << "smash error: fg: invalid arguments" <<endl;
+        return;
+    }
+
     if(arguments == nullptr || arguments[2] != nullptr){
         std::cerr << "smash error: fg: invalid arguments" <<endl;
+        return;
     }
 
     else if(arguments[1] == nullptr){
@@ -814,6 +821,11 @@ void ForegroundCommand::execute(){
 KillCommand::KillCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
 
 void KillCommand::execute() {
+    if(this->numOfArguments > 1){
+        std::cerr << "smash error: fg: invalid arguments" <<endl;
+        return;
+    }
+
     if (arguments[1] == nullptr || arguments[2] == nullptr || arguments[3] != nullptr) {
         std::cerr << "smash error: kill: invalid arguments" << std::endl;
         return;
@@ -1154,10 +1166,6 @@ void TimeoutCommand::execute(){
         std::cerr << "smash error: timeout: invalid arguments" << std::endl;
         return;
     }
-    if (this->inner_command.empty() || this->inner_command == "&"){
-        std::cerr << "smash error: timeout: invalid arguments" << std::endl;
-        return;
-    }
 
     int dur = isNumber(this->arguments[1]);
     if (dur <= 0){
@@ -1169,19 +1177,24 @@ void TimeoutCommand::execute(){
 
     std::string s = _ltrim(std::string(this->raw_cmd_line)); // strip leading spaces before "timeout"
 
-    // 1. Skip "timeout"
+    //Skip "timeout"
     size_t pos = s.find_first_of(WHITESPACE);
     if (pos != std::string::npos) {
         s = _ltrim(s.substr(pos)); // now starts at <duration>
     }
 
-    // 2. Skip <duration>
+    //Skip <duration>
     pos = s.find_first_of(WHITESPACE);
     if (pos != std::string::npos) {
         this->inner_command = _ltrim(s.substr(pos)); // everything after <duration>, left-trimmed
     } 
     else {
         this->inner_command = "";
+    }
+
+    if (this->inner_command.empty() || this->inner_command == "&"){
+        std::cerr << "smash error: timeout: invalid arguments" << std::endl;
+        return;
     }
 
     TimeoutCommand prev_timeout = SmallShell::getInstance().curr_timeout;
@@ -1250,19 +1263,17 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         return new RedirectionCommand(cmd_line, false);
     }
     
-    /*
+    
     //We found | so we have either | or |&. Either way, it's Pipe command.
     if (cmd_s.find("|&") != std::string::npos) {
-        return new PipeCommand(cmd_line, 2, true);
+        return new PipeCommand(cmd_line);
     }
     else if (cmd_s.find('|') != std::string::npos) {
-        return new PipeCommand(cmd_line, 1, false);
+        return new PipeCommand(cmd_line);
     }
     
-*/
     if (firstWord.compare("chprompt") == 0 || firstWord.compare("chprompt&") == 0 || firstWord.compare("chprompt &") == 0){
-        return new EmptyCommand(cmd_line);//for now
-        //return new ChangePromptCommand(cmd_line);
+        return new ChangePromptCommand(cmd_line);
     }
     
     else if (firstWord.compare("showpid") == 0 || firstWord.compare("showpid&") == 0 || firstWord.compare("showpid &") == 0){
@@ -1283,7 +1294,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         return new UnAliasCommand(cmd_line);
     }
     else if (firstWord.compare("jobs") == 0 || firstWord.compare("jobs&") == 0) {
-        return new EmptyCommand(cmd_line);//for now
+        return new JobsCommand(cmd_line);
     }
     else if (firstWord.compare("kill") == 0) {
         return new KillCommand(cmd_line);
@@ -1297,11 +1308,11 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     else if (firstWord.compare("du") == 0 || firstWord.compare("du&") == 0) {
         return new DiskUsageCommand(cmd_line);
     }
-    /*
+    
     else if (firstWord.compare("whoami") == 0 || firstWord.compare("whoami&") == 0) {
         return new WhoAmICommand(cmd_line);
     }
-    */
+    
     else if (firstWord.compare("getfiletype") == 0 || firstWord.compare("getfiletype&") == 0) {
         return new GetFileTypeCommand(cmd_line);
     }
@@ -1377,6 +1388,10 @@ void SmallShell::printAliases(){
 
 
 bool SmallShell::isAlias(std::string name){
+    if(this->existing_aliases == nullptr || this->existing_aliases->empty()){
+        return false;
+    }
+
     for(const auto& pair :*this->existing_aliases){
         if(name == pair.first){
             return true;
