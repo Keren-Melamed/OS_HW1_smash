@@ -282,33 +282,6 @@ void ExternalCommand::execute(){
     }
 }
 
-const char* Command::getCmdLine(){
-    return this->cmdLine;
-}
-
-int Command::isNumber(string arg){
-    bool isNumber = !arg.empty(); 
-
-    for (char c : arg) {
-        if (!std::isdigit(c)) {
-            isNumber = false;
-            break;
-        }
-    }
-
-    if (isNumber) {
-        return std::stoi(arg);
-    }
-
-    else{
-        return -1;
-    }
-}
-
-const char* Command::getCmdLine(){
-    return this->cmdLine;
-}
-
 int Command::isNumber(string arg){
     bool isNumber = !arg.empty(); 
 
@@ -367,6 +340,10 @@ void Command::SetAsTimeout(){
 
 bool Command::getTimeout(){
     return this->timeout;
+}
+
+std::string Command::printableCommand() {
+    return std::string(this->cmdLine);
 }
 
 BuiltInCommand::BuiltInCommand(const char *cmd_line) : Command(cmd_line) {
@@ -544,13 +521,6 @@ void UnSetEnvCommand::execute(){
         }
     }
 }
-
-AliasCommand::AliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line){
-}
-
-bool AliasCommand::nameReservedOrExists(){
-}
-
 
 UnAliasCommand::UnAliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line){}
 
@@ -1087,21 +1057,6 @@ void DiskUsageCommand::execute() {
         unsigned long result = (blocksTotal + 1) / 2;
         std::cout << "Total disk usage: " << result << " KB" << std::endl;
     }
-}
-
-
-void ExternalCommand::freeArray(char** array_to_delete) {
-    if (array_to_delete == nullptr) {
-        return;
-    }
-
-    int i = 0;
-    while (array_to_delete[i] != nullptr) {
-        free(array_to_delete[i]);
-        i++;
-    }
-
-    free(array_to_delete);
 }
 
 RedirectionCommand::RedirectionCommand(const char *cmd_line, bool isAppend) :
