@@ -139,12 +139,17 @@ void PipeCommand::execute(){
     pid_t pid1 = fork();
     if (pid1 < 0){
         perror("smash error: fork failed");
+        close(cmdPipe[0]);
+        close(cmdPipe[1]);
         return;
     }
     if (pid1 == 0){ //First child reads (second command)
         setpgrp();
         close(cmdPipe[1]);
-        dup2(cmdPipe[0], 0);
+        if(dup2(cmdPipe[0], 0) == -1){
+            perror("smash error: dup2 failed");
+            exit(1);
+        }
         close(cmdPipe[0]);
         //maybe execvp here?
         this->secondCmd->execute();
@@ -154,13 +159,19 @@ void PipeCommand::execute(){
         pid_t pid2 = fork();
         if (pid2 < 0) {
             perror("smash error: fork failed");
+            close(cmdPipe[0]);
+            close(cmdPipe[1]);
             return;
         }
         if (pid2 == 0){ //Second child writes
             setpgrp();
             close(cmdPipe[0]);
             int writeFd = this->isStdErr ? 2 : 1;
-            dup2(cmdPipe[1], writeFd);
+            if(dup2(cmdPipe[1], writeFd) == -1){
+                perror("smash error: dup2 failed");
+                close(cmdPipe[1]);
+                exit(1);
+            }
             close(cmdPipe[1]);
             this->firstCmd->execute();
             exit(0);
@@ -168,8 +179,14 @@ void PipeCommand::execute(){
         else{
             close(cmdPipe[0]);
             close(cmdPipe[1]);
-            waitpid(pid2, NULL, 0);
-            waitpid(pid1, NULL, 0);
+            if(waitpid(pid2, NULL, 0) == -1){
+                perror("smash error: waitpid failed");
+                return;
+            }
+            if(waitpid(pid1, NULL, 0) == -1){
+                perror("smash error: waitpid failed");
+                return;
+            }
         }
     }
 }
@@ -204,7 +221,10 @@ void ExternalCommand::execute(){
     else{
         if (!this->isBackground){
             SmallShell::getInstance().setCurrentForegroundPID(pid);
-            waitpid(pid, NULL, 0);
+            if(waitpid(pid, NULL, 0) == -1){
+                perror("smash error: waitpid failed");
+                return;
+            }
             SmallShell::getInstance().setCurrentForegroundPID(0);
         }
         else{
@@ -347,7 +367,7 @@ void UnSetEnvCommand::execute(){
     string content;
     char buffer[4096];
     size_t len = 0;
-    while((len = read(fd, buffer, sizeof(4096))) > 0){
+    while((len = read(fd, buffer, sizeof(buffer))) > 0){
         content.append(buffer, sizeof(buffer));
     }
     if (len == -1){
@@ -422,11 +442,20 @@ void UnAliasCommand::execute(){
 void WhoAmICommand::execute(){
     uid_t uid = geteuid();
     int fd = open("/etc/passwd", O_RDONLY);
+    if (fd == -1){
+        perror("smash error: open failed");
+        return;
+    }
     string content;
     char buffer[4096];
-    int sizeRead = 0;
+    size_t sizeRead = 0;
     while((sizeRead = read(fd, buffer, sizeof(buffer))) > 0){
         content.append(buffer, sizeRead);
+    }
+    if (sizeRead == -1){
+        perror("smash error: read failed");
+        close(fd);
+        return;
     }
     close(fd);
     istringstream file_stream(content);
