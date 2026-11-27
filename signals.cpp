@@ -8,19 +8,19 @@
 using namespace std;
 
 void ctrlCHandler(int sig_num) {
-    cout << "smash: got ctrl-C" << endl;
+    cout << "smash: got ctrl-C" << std::endl;
     int pid = SmallShell::getInstance().getCurrentForegroundPID();
     if (pid){
         if(kill(pid, 9) == -1){
             perror("smash error: kill failed");
             return;
         }
-        cout << "smash: process " << pid << " was killed" << endl;
+        cout << "smash: process " << pid << " was killed" << std::endl;
     }
 }
 
 void alarmHandler(int sig_num) {
-    std::cout<<"smash: got an alarm" <<endl;
+    std::cout<<"smash: got an alarm" <<std::endl;
     //find process whose deadline has passed
     //if still running, send SIGKILL, print timed out and remove from list
     //if others are still on the list, call alarm() for the next earliest deadline

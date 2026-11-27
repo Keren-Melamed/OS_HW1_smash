@@ -17,6 +17,7 @@
 #include <cstring>
 #include <pwd.h>
 #include <algorithm>
+#include <cerrno>
 #include "Commands.h"
 
 //I added this to use PATH_MAX
@@ -108,7 +109,7 @@ Command::Command(const char* cmd_line) {
     char* cmdLineCopy = strdup(cmd_line);
 
     this->arguments = (char**)malloc((COMMAND_MAX_ARGS + 1) * sizeof(char*));
-    this->arguments[0] = nullptr;
+    memset(this->arguments, 0, (COMMAND_MAX_ARGS + 1) * sizeof(char*));
 
     if (cmdLineCopy[0] != '\0') {
         _removeBackgroundSign(cmdLineCopy);
@@ -760,6 +761,10 @@ void JobsList::removeFinishedJobs() {
         }
 
         else if (result == -1) { //process doesnt exist
+            if (errno == ECHILD) {
+                ++it;
+                continue;
+            }
             SmallShell::getInstance().RemoveTimedCommand(it->pid);
             if (it->job_command != nullptr) {
                 delete it->job_command;
@@ -777,7 +782,7 @@ void ForegroundCommand::execute(){
     JobsList::JobEntry* job = nullptr;
     JobsList* jobs = SmallShell::getInstance().getJobsListPointer();
 
-    if(arguments == nullptr || arguments[2] != nullptr){
+    if(arguments == nullptr || this->numOfArguments > 2){
         std::cerr << "smash error: fg: invalid arguments" <<endl;
         return;
     }
@@ -913,7 +918,7 @@ void GetFileTypeCommand::execute(){
     const char* path = this->arguments[1];
     struct stat sb;
     if(lstat(path, &sb) ==-1){
-        perror("smash error: getfiletype: invalid arguments");
+        perror("smash error: lstat failed");
         return;
     }
 
@@ -1104,6 +1109,7 @@ Command(cmd_line), append(isAppend) {
     //If we have &, we should ignore it. So remove it.
     if (!newOutput.empty() && newOutput.back() == '&') {
         newOutput.pop_back();
+        newOutput = _trim(newOutput);
     }
     this->newOutputChannel = newOutput;
 }

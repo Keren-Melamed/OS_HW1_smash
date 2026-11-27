@@ -6,8 +6,12 @@
 #include "signals.h"
 
 int main(int argc, char *argv[]) {
-    if (signal(SIGINT, ctrlCHandler) == SIG_ERR) {
-        perror("smash error: failed to set ctrl-C handler");
+    struct sigaction sa_int;
+    sa_int.sa_handler = ctrlCHandler;
+    sigemptyset(&sa_int.sa_mask);
+    sa_int.sa_flags = SA_RESTART;
+    if (sigaction(SIGINT, &sa_int, nullptr) == -1) {
+        perror("smash error: sigaction failed");
     }
 
     struct sigaction sa;
@@ -17,7 +21,7 @@ int main(int argc, char *argv[]) {
 
     // Register our handler for SIGTSTP (Ctrl+Z)
     if (sigaction(SIGALRM, &sa, nullptr) < 0) {
-        perror("smash error: failed to set alarm handler");
+        perror("smash error: sigaction failed");
         return 1;
     }
 
@@ -26,10 +30,14 @@ int main(int argc, char *argv[]) {
 
     SmallShell &smash = SmallShell::getInstance();
     while (smash.getIsActive()) {
-        std::string prompt = smash.getPromptMessage() + "> ";
-        std::cout << prompt << std::flush;
+        std::cout << smash.getPromptMessage() << "> " << std::flush;
         std::string cmd_line;
-        if (!std::getline(std::cin, cmd_line)) { break; }
+        while (!std::getline(std::cin, cmd_line)) {
+            if (std::cin.eof()) {
+                return 0;
+            }
+            std::cin.clear();
+        }
         smash.executeCommand(cmd_line.c_str());
     }
     return 0;
