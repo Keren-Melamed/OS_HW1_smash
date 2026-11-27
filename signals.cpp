@@ -9,7 +9,10 @@ void ctrlCHandler(int sig_num) {
     cout << "smash: got ctrl-C" << endl;
     int pid = SmallShell::getInstance().getCurrentForegroundPID();
     if (pid){
-        kill(pid, 9);
+        if(kill(pid, 9) == -1){
+            perror("smash error: kill failed");
+            return;
+        }
         cout << "smash: process " << pid << " was killed" << endl;
     }
 }

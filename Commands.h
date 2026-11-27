@@ -125,8 +125,7 @@ private:
 public:
     PipeCommand(const char *cmd_line);
 
-    virtual ~PipeCommand() {
-    }
+    virtual ~PipeCommand();
 
     void execute() override;
 };
@@ -315,7 +314,7 @@ private:
     bool isActive = true;
     char* OLDPWD = nullptr;
     char* promptMessage;
-    int foregroundPID;
+    int foregroundPID = 0;
     SmallShell();
 
 public:

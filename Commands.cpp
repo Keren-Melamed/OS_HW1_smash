@@ -132,7 +132,10 @@ PipeCommand::~PipeCommand(){
 
 void PipeCommand::execute(){
     int cmdPipe[2];
-    pipe(cmdPipe);
+    if (pipe(cmdPipe) == -1){
+        perror("smash error: pipe failed");
+        return;
+    }
     pid_t pid1 = fork();
     if (pid1 < 0){
         perror("smash error: fork failed");
@@ -145,6 +148,7 @@ void PipeCommand::execute(){
         close(cmdPipe[0]);
         //maybe execvp here?
         this->secondCmd->execute();
+        exit(0);
     }
     else {
         pid_t pid2 = fork();
@@ -158,7 +162,8 @@ void PipeCommand::execute(){
             int writeFd = this->isStdErr ? 2 : 1;
             dup2(cmdPipe[1], writeFd);
             close(cmdPipe[1]);
-            firstCmd->execute();
+            this->firstCmd->execute();
+            exit(0);
         }
         else{
             close(cmdPipe[0]);
@@ -334,19 +339,33 @@ void UnSetEnvCommand::execute(){
     }
     std::string smashPid = std::to_string(this->getSmashPid());
     std::string envPath = "/proc/" + smashPid + "/environ";
-    FILE *fptr = fopen(envPath.c_str(), "r");
-    char* buffer = NULL;
+    int fd = open(envPath.c_str(), O_RDONLY);
+    if (fd == -1){
+        perror("smash error: open failed");
+        return;
+    }
+    string content;
+    char buffer[4096];
     size_t len = 0;
+    while((len = read(fd, buffer, sizeof(4096))) > 0){
+        content.append(buffer, sizeof(buffer));
+    }
+    if (len == -1){
+        perror("smash error: read failed");
+        close(fd);
+        return;
+    }
+    close(fd);
     std::vector<std::string> envVars;
+    istringstream ss(content);
     std::string envVar;
     //Get environment variables
-    while(getdelim(&buffer, &len, '\0', fptr) != -1){
-        envVar = string(buffer);
+    while(getline(ss, envVar, '\0')){
         int pos = envVar.find('=');
-        envVars.push_back(envVar.substr(0, pos));
+        if (pos != string::npos){
+            envVars.push_back(envVar.substr(0, pos));
+        }
     }
-    fclose(fptr);
-    free(buffer);
     for(int i = 1; i < this->numOfArguments; i++){
         if(std::find(envVars.begin(), envVars.end(), this->arguments[i]) == envVars.end()){
             std::cerr << "smash error: unsetenv: " << this->arguments[i] << " does not exist" << std::endl;
@@ -406,7 +425,7 @@ void WhoAmICommand::execute(){
     string content;
     char buffer[4096];
     int sizeRead = 0;
-    while(sizeRead = (fd, buffer, sizeof(buffer)) > 0){
+    while((sizeRead = read(fd, buffer, sizeof(buffer))) > 0){
         content.append(buffer, sizeRead);
     }
     close(fd);
