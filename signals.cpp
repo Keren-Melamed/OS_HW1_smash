@@ -24,7 +24,7 @@ void alarmHandler(int sig_num) {
     //find process whose deadline has passed
     //if still running, send SIGKILL, print timed out and remove from list
     //if others are still on the list, call alarm() for the next earliest deadline
-    std::list<TimeoutCommand>* timedcommands = SmallShell::getInstance().timed_commands;
+    std::list<TimedJob>* timedcommands = SmallShell::getInstance().timed_commands;
     if(timedcommands == nullptr || timedcommands->empty()){
         return;
     }
