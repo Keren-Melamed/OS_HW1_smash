@@ -1,4 +1,5 @@
 #include <unistd.h>
+#include <fcntl.h>
 #include <string.h>
 #include <iostream>
 #include <vector>
@@ -85,11 +86,13 @@ void _removeBackgroundSign(char *cmd_line) {
 // TODO: Add your implementation for classes in Commands.h 
 
 Command::Command(const char* cmd_line){
-    this->cmdLine = cmd_line;
-    this->arguments = (char**)malloc(COMMAND_MAX_ARGS * sizeof(char*));
-    this->numOfArguments = _parseCommandLine(cmd_line, this->arguments);
+    this->cmdLine = strdup(cmd_line);
+    char * cmdLineCopy = strdup(cmd_line);
     // remove '&' if it exists. still stays on cmdLine.
-    _removeBackgroundSign(this->arguments[this->numOfArguments - 1]);
+    _removeBackgroundSign(cmdLineCopy);
+    this->arguments = (char**)malloc((COMMAND_MAX_ARGS + 1) * sizeof(char*));
+    this->numOfArguments = _parseCommandLine(cmdLineCopy, this->arguments);
+    free(cmdLineCopy);
 }
 
 Command::~Command(){
@@ -97,6 +100,7 @@ Command::~Command(){
         free(this->arguments[i]);
     }
     free(this->arguments);
+    // free(this->cmdLine);
 }
 
 pid_t Command::getSmashPid() const {
@@ -110,8 +114,8 @@ const char* Command::getCmdLine(){
 
 PipeCommand::PipeCommand(const char* cmd_line) : Command(cmd_line){
     int pipePos = string(cmd_line).find("|");
-    string firstCmdLine = string(cmd_line).substr(0, pipePos - 2);
-    int secondCmdLinePos = pipePos + 2;
+    string firstCmdLine = string(cmd_line).substr(0, pipePos);
+    int secondCmdLinePos = pipePos + 1;
     if (cmd_line[pipePos + 1] == '&'){
         this->isStdErr = true;
         secondCmdLinePos += 1;
@@ -129,37 +133,53 @@ PipeCommand::~PipeCommand(){
 void PipeCommand::execute(){
     int cmdPipe[2];
     pipe(cmdPipe);
-    pid_t pid = fork();
-    if (pid < 0){
+    pid_t pid1 = fork();
+    if (pid1 < 0){
         perror("smash error: fork failed");
-        exit(1);
+        return;
     }
-    if (pid == 0){ //Child reads (second command)
+    if (pid1 == 0){ //First child reads (second command)
         setpgrp();
         close(cmdPipe[1]);
         dup2(cmdPipe[0], 0);
-        //maybe execvp here?
-    }
-    else { //Father writes
         close(cmdPipe[0]);
-        dup2(cmdPipe[1], 1);
-        close(cmdPipe[1]);
-        firstCmd->execute();
+        //maybe execvp here?
+        this->secondCmd->execute();
+    }
+    else {
+        pid_t pid2 = fork();
+        if (pid2 < 0) {
+            perror("smash error: fork failed");
+            return;
+        }
+        if (pid2 == 0){ //Second child writes
+            setpgrp();
+            close(cmdPipe[0]);
+            int writeFd = this->isStdErr ? 2 : 1;
+            dup2(cmdPipe[1], writeFd);
+            close(cmdPipe[1]);
+            firstCmd->execute();
+        }
+        else{
+            close(cmdPipe[0]);
+            close(cmdPipe[1]);
+            waitpid(pid2, NULL, 0);
+            waitpid(pid1, NULL, 0);
+        }
     }
 }
 
 ExternalCommand::ExternalCommand(const char* cmd_line) : Command(cmd_line){
-
+    this->isBackground = _isBackgroundComamnd(this->cmdLine);
 }
 
 void ExternalCommand::execute(){
     int pos_wildcard1 = string(this->cmdLine).find('*');
     int pos_wildcard2 = string(this->cmdLine).find('?');
-    bool isBackground = _isBackgroundComamnd(this->cmdLine);
     pid_t pid = fork();
     if (pid < 0){
         perror("smash error: fork failed");
-        exit(1);
+        return;
     }
     if (pid == 0){
         setpgrp();
@@ -169,14 +189,15 @@ void ExternalCommand::execute(){
             exit(1);
         }
         else{
-            // TODO: handle & in cmdLine here
-            execl("/bin/bash", "bash", "-c", this->cmdLine, (char*)nullptr);
+            char* cmdLineCopy = strdup(this->cmdLine);
+            _removeBackgroundSign(cmdLineCopy);
+            execl("/bin/bash", "bash", "-c", cmdLineCopy, (char*)nullptr);
             perror("smash error: execl failed");
             exit(1);
         }
     }
     else{
-        if (!isBackground){
+        if (!this->isBackground){
             SmallShell::getInstance().setCurrentForegroundPID(pid);
             waitpid(pid, NULL, 0);
             SmallShell::getInstance().setCurrentForegroundPID(0);
@@ -287,19 +308,19 @@ void AliasCommand::execute(){
     else{
         std::regex arg_pattern("^alias [a-zA-Z0-9_]+='[^']*'$");
         if (!std::regex_match(this->cmdLine, arg_pattern)){ //check is in correct format
-            std::cerr << "smash error: alias: invalid alias format";
+            std::cerr << "smash error: alias: invalid alias format" << endl;
             return;
         }
         int pos = std::string(this->arguments[1]).find('=');
         std::string alias = std::string(this->arguments[1]).substr(0, pos);
         if(dynamic_cast<ExternalCommand*>(SmallShell::getInstance().CreateCommand(alias.c_str())) == nullptr){ //check isn't builtin
-            std::cerr << "smash error: alias: " << alias << " already exists or is a reserved command ";
+            std::cerr << "smash error: alias: " << alias << " already exists or is a reserved command" << endl;
             return;
         } 
         else{
             pos = std::string(this->cmdLine).find('=');
             std::string aliasCmdLine = std::string(this->cmdLine).substr(pos + 1);
-            aliasCmdLine.erase(std::remove(aliasCmdLine.begin(), aliasCmdLine.end(), "'"), aliasCmdLine.end());
+            aliasCmdLine.erase(std::remove(aliasCmdLine.begin(), aliasCmdLine.end(), '\''), aliasCmdLine.end());
             Command* cmd = SmallShell::getInstance().CreateCommand(aliasCmdLine.c_str());
             SmallShell::getInstance().addAlias(alias, cmd);
         }
@@ -316,9 +337,6 @@ void UnSetEnvCommand::execute(){
     FILE *fptr = fopen(envPath.c_str(), "r");
     char* buffer = NULL;
     size_t len = 0;
-    //Env vars are null seperated, so this reads the whole file
-    fgets(buffer, sizeof(buffer), fptr);
-    fclose(fptr);
     std::vector<std::string> envVars;
     std::string envVar;
     //Get environment variables
@@ -327,6 +345,8 @@ void UnSetEnvCommand::execute(){
         int pos = envVar.find('=');
         envVars.push_back(envVar.substr(0, pos));
     }
+    fclose(fptr);
+    free(buffer);
     for(int i = 1; i < this->numOfArguments; i++){
         if(std::find(envVars.begin(), envVars.end(), this->arguments[i]) == envVars.end()){
             std::cerr << "smash error: unsetenv: " << this->arguments[i] << " does not exist" << std::endl;
@@ -382,12 +402,28 @@ void UnAliasCommand::execute(){
 
 void WhoAmICommand::execute(){
     uid_t uid = geteuid();
-    struct passwd *pw = getpwuid(uid);
-    if (!pw){
-        perror("smash error: getpwuid failed");
-        return;
+    int fd = open("/etc/passwd", O_RDONLY);
+    string content;
+    char buffer[4096];
+    int sizeRead = 0;
+    while(sizeRead = (fd, buffer, sizeof(buffer)) > 0){
+        content.append(buffer, sizeRead);
     }
-    cout << pw->pw_name << endl << uid << endl << pw->pw_gid << endl << pw->pw_dir << endl;
+    close(fd);
+    istringstream file_stream(content);
+    string line;
+    while(getline(file_stream, line)){
+        istringstream lineStream(line);
+        string field;
+        vector<string> fields;
+        while (getline(lineStream, field, ':')){
+            fields.push_back(field);
+        }
+        if (fields.size() >= 6 && fields[2] == to_string(uid)){
+            cout << fields[0] << endl << fields[2] << endl << fields[3] << endl << fields[5] << endl;
+            return;
+        }
+    }
 }
 
 JobsList::JobEntry::JobEntry(int jobID, Command *job_command, pid_t pid){
@@ -716,7 +752,7 @@ void SmallShell::setPrompt(std::string newPrompt){
 
 void SmallShell::printAliases(){
     for (const auto& pair : this->aliases){
-        std::cout << pair.first << "=" << std::string(pair.second->getCmdLine()) << std::endl;
+        std::cout << pair.first << "='" << std::string(pair.second->getCmdLine()) << "'" << std::endl;
     }
 }
 

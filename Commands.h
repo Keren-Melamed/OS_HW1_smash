@@ -94,6 +94,8 @@ public:
 // };
 
 class ExternalCommand : public Command {
+private:
+    bool isBackground;
 public:
     ExternalCommand(const char *cmd_line);
 
@@ -309,7 +311,7 @@ private:
     // TODO: Add your data members
     std::string prompt = "smash";
     JobsList jobs;
-    std::vector<pair<std::string, Command*>> aliases;
+    std::vector<std::pair<std::string, Command*>> aliases;
     bool isActive = true;
     char* OLDPWD = nullptr;
     char* promptMessage;

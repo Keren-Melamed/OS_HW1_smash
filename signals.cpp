@@ -6,7 +6,12 @@
 using namespace std;
 
 void ctrlCHandler(int sig_num) {
-    // TODO: Add your implementation
+    cout << "smash: got ctrl-C" << endl;
+    int pid = SmallShell::getInstance().getCurrentForegroundPID();
+    if (pid){
+        kill(pid, 9);
+        cout << "smash: process " << pid << " was killed" << endl;
+    }
 }
 
 void alarmHandler(int sig_num) {
