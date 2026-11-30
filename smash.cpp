@@ -1,4 +1,5 @@
 #include <iostream>
+#include <cstring>
 #include <unistd.h>
 #include <sys/wait.h>
 #include <signal.h>
@@ -6,7 +7,9 @@
 #include "signals.h"
 
 int main(int argc, char *argv[]) {
+    
     struct sigaction sa_int;
+    memset(&sa_int, 0, sizeof(sa_int));
     sa_int.sa_handler = ctrlCHandler;
     sigemptyset(&sa_int.sa_mask);
     sa_int.sa_flags = SA_RESTART;
@@ -15,17 +18,14 @@ int main(int argc, char *argv[]) {
     }
 
     struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
     sa.sa_handler = alarmHandler; // Tie it to our function
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_RESTART;     // Tells system calls to resume after being interrupted
-
-    // Register our handler for SIGTSTP (Ctrl+Z)
     if (sigaction(SIGALRM, &sa, nullptr) < 0) {
         perror("smash error: sigaction failed");
         return 1;
     }
-
-    //TODO: setup sig alarm handler (timeout bonus)
 
 
     SmallShell &smash = SmallShell::getInstance();

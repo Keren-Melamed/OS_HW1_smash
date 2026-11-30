@@ -979,7 +979,7 @@ DiskUsageCommand::DiskUsageCommand(const char *cmd_line) : Command(cmd_line), in
     }
 }
 
-unsigned long DiskUsageCommand::calculateDiskSpace(const std::string &path) {
+unsigned long DiskUsageCommand::calculateDiskSpace(const std::string &path) { ////CHANGED NOW
     //We will use this struct to get information about the path
     struct stat stFile;
     //With lstat we fill the stFile stat struct
@@ -1009,6 +1009,7 @@ unsigned long DiskUsageCommand::calculateDiskSpace(const std::string &path) {
         long bytesRead = syscall(SYS_getdents64, directoryFD, buffer, sizeof(buffer));
         if (bytesRead == -1) {
             perror("smash error: getdents64 failed");
+            close(directoryFD);
             return blocksSum;
         }
         //We are done reading everything! so we read 0 bytes with getdents.
@@ -1114,7 +1115,7 @@ Command(cmd_line), append(isAppend) {
     this->newOutputChannel = newOutput;
 }
 
-void RedirectionCommand::execute() {
+void RedirectionCommand::execute() {///CHANGED NOW
     //Backup cout. cout will always be index 1 on the FDT!
     int stdCOutFDSafe = dup(1);
     if (stdCOutFDSafe == -1) {
@@ -1132,6 +1133,9 @@ void RedirectionCommand::execute() {
     }
     if (newOutputFD == -1) {
         perror("smash error: open failed");
+        if (close(stdCOutFDSafe) == -1) {
+            perror("smash error: close failed");
+        }
         return;
     }
     //We now define the cout to be the new output file.
@@ -1236,11 +1240,14 @@ SmallShell::~SmallShell() {
 /**
 * Creates and returns a pointer to Command class which matches the given command line (cmd_line)
 */
-Command *SmallShell::CreateCommand(const char *cmd_line) {
+Command *SmallShell::CreateCommand(const char *cmd_line) { ///CHANEGED NOW
     
-    this->currOrigCmdLIne = strdup(cmd_line);
+    if (this->curr_timeout.raw_cmd_line.empty()) {
+        this->currOrigCmdLIne = strdup(cmd_line);
+    }
+    const string DELIMS = WHITESPACE + "><|&";
     string cmd_s = _trim(string(cmd_line));
-    string firstWord = cmd_s.substr(0, cmd_s.find_first_of(WHITESPACE));
+    string firstWord = cmd_s.substr(0, cmd_s.find_first_of(DELIMS));
 
     if ((firstWord.compare("alias") == 0 || firstWord.compare("alias&") == 0) && cmd_s.find('=') != std::string::npos) {
         return new AliasCommand(cmd_line);
@@ -1252,7 +1259,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
             string alias_value = getAliasCmdByName(firstWord);
             string rest_of_line = "";
 
-            size_t first_space_pos = cmd_s.find_first_of(WHITESPACE);
+            size_t first_space_pos = cmd_s.find_first_of(DELIMS);
             if(first_space_pos != string::npos){
                 rest_of_line = cmd_s.substr(first_space_pos);
             }
@@ -1260,7 +1267,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
             expanded_cmd_str = alias_value + rest_of_line;
             cmd_line = expanded_cmd_str.c_str();
             cmd_s = _trim(expanded_cmd_str);
-            firstWord = cmd_s.substr(0, cmd_s.find_first_of(WHITESPACE));
+            firstWord = cmd_s.substr(0, cmd_s.find_first_of(DELIMS));
         }
     }
 

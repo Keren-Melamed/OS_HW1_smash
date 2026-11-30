@@ -2,6 +2,7 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <climits>
 #include "signals.h"
 #include "Commands.h"
 

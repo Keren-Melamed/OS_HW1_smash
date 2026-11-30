@@ -1,0 +1,12 @@
+smash> smash> smash> smash> smash> smash> smash> early_finish
+smash> pipe_works
+smash> smash: got an alarm
+smash: timeout 1 sleep 5 timed out!
+smash> smash> [1] timeout 2 sleep 10 &
+smash> smash: got an alarm
+smash: timeout 2 sleep 10 & timed out!
+smash> smash> smash> smash> smash: got an alarm
+smash: timeout 2 sleep 10 & timed out!
+smash: got an alarm
+smash: timeout 4 sleep 10 & timed out!
+smash> smash> 

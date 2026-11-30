@@ -1,0 +1,16 @@
+timeout
+timeout 3
+timeout 0 sleep 2
+timeout -2 sleep 2
+timeout abc sleep 2
+timeout 3 echo early_finish
+timeout 2 pwd
+timeout 1 sleep 5
+timeout 2 sleep 6 &
+jobs
+sleep 3
+jobs
+timeout 4 sleep 8 &
+timeout 2 sleep 8 &
+sleep 5
+quit

@@ -1,0 +1,12 @@
+smash> smash> smash> smash> smash> smash> early_finish
+smash> /home/student/Documents/OS_HW1_smash
+smash> smash: got an alarm
+smash: timeout 1 sleep 5 timed out!
+smash> smash> [1] timeout 2 sleep 6 &
+smash> smash: got an alarm
+smash: timeout 2 sleep 6 & timed out!
+smash> smash> smash> smash> smash: got an alarm
+smash: timeout 2 sleep 8 & timed out!
+smash: got an alarm
+smash: timeout 4 sleep 8 & timed out!
+smash> 
